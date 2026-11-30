@@ -185,3 +185,70 @@ def test_storico_aggiornato_potato_e_idempotente():
     assert new["days"][DATA_OGGI]["sources"]["toscana/scandicci"] == 7 and new["days"][DATA_OGGI]["regions"]["toscana"] == 100
     _, again = check_drop(st, new, DATA_OGGI)  # la stessa run due volte: stesso risultato, oggi non entra nella media
     assert again["days"][DATA_OGGI] == new["days"][DATA_OGGI]
+
+
+# Fonti saltate e calo (import #100 del 30/11: FVG 30 contro 46,7 con 3 fonti saltate; Umbria 27 contro 34,5)
+
+def fvg(eventi, saltate, valore=46.7, storia=None):
+    h = storico({d: {"regions": {"friuli-venezia-giulia": round(valore)}, "sources": storia or {}} for d in GIORNI_CALO})
+    return h, [{"region": "friuli-venezia-giulia", "events": eventi, "skipped_sources": saltate}]
+
+
+def saltata(nome, prima, regional=False, regione="friuli-venezia-giulia"):
+    return {"source": nome, "city": nome.title(), "region": regione, "error": "ConnectTimeout", "before": prima, "regional": regional}
+
+
+def test_calo_spiegato_dalle_fonti_saltate_non_avvisa_ma_segnala():
+    h, st = fvg(30, [saltata("remanzacco", 10), saltata("talmassons", 2), saltata("rive-d-arcano", 1)])
+    spiegati: list[str] = []
+    msgs, new = check_drop(st, h, DATA_OGGI, spiegati)
+    assert msgs == [] and len(spiegati) == 1
+    assert "friuli-venezia-giulia" in spiegati[0] and "13" in spiegati[0] and "43" in spiegati[0] and "spiegato" in spiegati[0]
+    assert new["days"][DATA_OGGI]["regions"]["friuli-venezia-giulia"] == 43  # nello storico gli eventi visibili, non solo gli estratti
+
+
+def test_calo_reale_non_compensato_avvisa_anche_con_fonti_saltate():
+    h, st = fvg(28, [saltata("talmassons", 2)])  # 28 + 2 = 30 contro 47: il calo c'è davvero
+    spiegati: list[str] = []
+    msgs, _ = check_drop(st, h, DATA_OGGI, spiegati)
+    assert len(msgs) == 1 and spiegati == [] and "sarebbero 30" in msgs[0]
+
+
+def test_senza_fonti_saltate_il_calo_avvisa_come_prima():
+    h, st = fvg(30, [])
+    assert len(check_drop(st, h, DATA_OGGI)[0]) == 1
+
+
+def test_compensazione_usa_lo_storico_della_fonte_prima_di_ieri_del_comune():
+    h, st = fvg(30, [saltata("remanzacco", 1)], storia={"friuli-venezia-giulia/remanzacco": 14})
+    spiegati: list[str] = []
+    msgs, _ = check_drop(st, h, DATA_OGGI, spiegati)
+    assert msgs == [] and "44" in spiegati[0]  # 14 dallo storico, non l'1 di «ieri» del comune
+
+
+def test_fonte_regionale_saltata_senza_storico_non_compensa_col_totale_della_regione():
+    h, st = fvg(30, [saltata("ticketmaster-friuli-venezia-giulia", 2450, regional=True)])
+    spiegati: list[str] = []
+    msgs, _ = check_drop(st, h, DATA_OGGI, spiegati)
+    assert len(msgs) == 1 and spiegati == []  # 2450 è il totale della regione: non spiega nulla
+
+
+def test_fonte_regionale_saltata_con_storico_compensa_col_suo_valore():
+    h, st = fvg(30, [saltata("ert", 999, regional=True)], storia={"friuli-venezia-giulia/ert": 15})
+    spiegati: list[str] = []
+    assert check_drop(st, h, DATA_OGGI, spiegati)[0] == [] and "45" in spiegati[0]
+
+
+def test_fonte_saltata_di_un_altra_regione_non_compensa():
+    h, st = fvg(30, [saltata("remanzacco", 13, regione="veneto")])
+    assert len(check_drop(st, h, DATA_OGGI)[0]) == 1
+
+
+def test_regione_piccola_umbria_sotto_la_soglia_assoluta_non_avvisa():
+    h = storico({d: {"regions": {"umbria": 34 if i % 2 else 35}} for i, d in enumerate(GIORNI_CALO)})  # media ~34,5
+    assert check_drop([{"region": "umbria", "events": 27}], h, DATA_OGGI)[0] == []  # -22% ma solo -7,5 eventi
+
+
+def test_soglia_assoluta_non_nasconde_un_calo_grande():
+    h = storico({d: {"regions": {"umbria": 35}} for d in GIORNI_CALO})
+    assert len(check_drop([{"region": "umbria", "events": 20}], h, DATA_OGGI)[0]) == 1  # -43%, -15 eventi

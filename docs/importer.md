@@ -166,8 +166,11 @@ Soglie, tutte in `ci_report.py` (costanti `DROP_*`, un solo punto):
 | `DROP_MIN_DAYS` | 3 | storico minimo: prima l'avviso tace (anche dopo un cache miss) |
 | `DROP_REGION_PCT` | 20% | una regione con più del 20% di eventi in meno della media avvisa |
 | `DROP_REGION_MIN_AVG` | 30 | sotto questa media il numero è rumore (Molise, Basilicata) |
+| `DROP_REGION_MIN_DELTA` | 10 | oltre al 20% servono almeno 10 eventi in meno: in una regione piccola il 20% sono pochi eventi (Umbria 30/11: 27 contro 34,5, −7,5, nessun errore: scadenze fisiologiche) |
 | `DROP_SOURCE_MIN` | 10 | una fonte con almeno 10 eventi in **ognuno** dei giorni della finestra che oggi ha risposto con 0 eventi |
 | `DROP_HISTORY_DAYS` | 14 | storico conservato |
+
+**Fonti saltate.** Agli eventi di oggi della regione si sommano quelli delle fonti saltate (restano in Firestore, quindi sono ancora visibili): ultimo valore nello storico della fonte, altrimenti gli eventi di ieri del comune; una fonte regionale senza storico vale 0 (il suo «ieri» è il totale della regione). Se il calo sparisce con quella somma è **spiegato dalle fonti saltate**: il job `avviso-calo` non parte e resta solo un avviso giallo (`::warning title=Calo spiegato da fonti saltate`) con il riepilogo; se il calo resta, avviso rosso come prima (import #100: Friuli-Venezia-Giulia 30 + 13 = 43 contro 46,7, spiegato). Nello storico la regione si salva con gli eventi visibili (oggi + fonti saltate).
 
 Una fonte in errore non avvisa qui: c'è già l'avviso delle fonti saltate. La fonte a zero vale solo se ha risposto (`source_events` in `--stats-out`: solo fonti senza errore). Lo storico (`calo.json`, per giorno: eventi per regione e per fonte, solo fonti con almeno 5 eventi in un giorno) sta in una cache a parte (`importer-calo-<run>`), senza toccare `sizes.json` né le altre. Il dry-run non lancia `cleanup`, quindi non aggiorna né controlla. Il primo giorno dopo il rilascio e a cache persa l'avviso tace per almeno 3 giorni.
 
