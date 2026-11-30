@@ -23,7 +23,7 @@ import httpx
 from selectolax.lexbor import LexborHTMLParser
 
 import detailmemo
-from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown
+from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown, robots_error
 from relevance import is_season
 from mapping import (KIDS_RE, LONG_RUNNING_DAYS, ROME, category_from_title, event_id, geocode_queries, html_to_text,
                      map_price, parse_hours, shorten, too_long)
@@ -390,7 +390,7 @@ class DesignComuniHtmlAdapter:
                 why.append("Disallow")
             return None
         except RobotsUnknown as e:  # errore e non "zero eventi": run.py non deve scambiarlo per una fonte vuota
-            raise httpx.ConnectError(f"robots.txt non raggiungibile ({e})") from e
+            raise robots_error(e) from e
         if res.status_code >= 400 and why is not None:
             why.append(f"HTTP {res.status_code}")
         return res.text if res.status_code < 400 else None

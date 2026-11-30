@@ -271,8 +271,9 @@ def test_api_vietate_da_robots_zero_eventi_e_nessuna_richiesta(make):
 def test_api_con_robots_irraggiungibile_e_un_errore(make, robots):
     handler, seen = api_routes(robots)
     a, client = make(handler)
-    with pytest.raises(httpx.ConnectError, match="robots.txt non raggiungibile"):
+    with pytest.raises(httpx.HTTPError, match="robots.txt non raggiungibile") as e:
         list(a.events(client, NOW, 60))
+    assert not isinstance(e.value, httpx.ConnectError)  # 5xx e 429: non è un host che non risponde, niente parcheggio (Sarego, 30/11)
     assert set(seen) == {"/robots.txt"}
 
 
@@ -446,3 +447,20 @@ def test_pagina_vietata_da_robots_e_distinta_dalla_pagina_assente():
     assert html_error("User-agent: *\nDisallow: /eventi", 200).startswith("robots.txt vieta la pagina eventi (Disallow): https://x.it/eventi/")
     assert html_error("User-agent: *\nAllow: /", 404).startswith("pagina eventi assente o non leggibile (HTTP 404): https://x.it/eventi/")
     assert "HTTP 503" in html_error("User-agent: *\nAllow: /", 503)
+
+
+# --- robots.txt non raggiungibile: solo la connessione fallita è «connect» (Sarego, 30/11) ---
+
+@pytest.mark.parametrize("handler, connect", [
+    (lambda req: httpx.Response(500), False),
+    (lambda req: httpx.Response(429), False),
+    (lambda req: (_ for _ in ()).throw(httpx.ReadTimeout("30 s")), False),
+    (lambda req: (_ for _ in ()).throw(httpx.ConnectError("no")), True),
+    (lambda req: (_ for _ in ()).throw(httpx.ConnectTimeout("15 s")), True),
+])
+def test_get_api_distingue_connessione_da_errore_del_server(handler, connect):
+    from fetch import CONNECT_FAILED
+    with pytest.raises(httpx.HTTPError) as e:
+        fetcher(handler, retries=1).get_api("https://x.it/wp-json/wp/v2/eventi")
+    assert isinstance(e.value, CONNECT_FAILED) is connect
+    assert "robots.txt non raggiungibile" in str(e.value)

@@ -884,7 +884,8 @@ def skipped_sources(collected: dict[str, dict], previous: dict[str, dict]) -> li
             before = sum(c.get("events", 0) for c in comuni)
         else:
             before = next((c.get("events", 0) for c in comuni if c["slug"] == slugify(a.city)), 0)
-        out.append({"source": name, "city": a.city, "region": region, "error": str(st["error"])[:160], "before": before})
+        out.append({"source": name, "city": a.city, "region": region, "error": str(st["error"])[:160], "before": before,
+                    "regional": bool(getattr(a, "regional", False))})
     return out
 
 

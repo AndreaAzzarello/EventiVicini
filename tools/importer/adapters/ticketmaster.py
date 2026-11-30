@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import os
+import random
 import re
 import threading
 import time
@@ -41,6 +42,9 @@ DEEP_LIMIT = 1000  # size * page deve restare sotto: oltre, la finestra si divid
 WINDOW_DAYS = 7
 MAX_CALLS = 300  # per giro: oltre, qualcosa non va (quota giornaliera 5.000)
 PAUSE = 0.5  # secondi tra due richieste (limite 5 al secondo)
+RETRIES_429 = 3  # tentativi in più su un 429 (la chiave è una sola per tutti i job: 20 job in parallelo superano i 5 al secondo)
+RETRY_AFTER_MAX = 60  # secondi: tetto all'attesa chiesta da Retry-After
+TRANSIENT_TTL = 120  # secondi: un errore transitorio (429, 5xx, rete) si ricorda per le fonti dello stesso giro, poi si riprova
 NEAREST_KM = 15  # luogo con un nome di città che non è un comune: si prende il comune più vicino entro tanti km
 EVENT_HOURS = 3  # la API non dà la fine: durata presunta
 #: biglietti che non sono eventi: (motivo, regex sul titolo). Da tarare sui dati reali (--dump del dry-run).
@@ -67,7 +71,7 @@ SEGMENTS = {"music": "music", "sports": "sport"}
 EXHIBITION_MIN_COVERAGE = 0.5  # giorni con un biglietto / giorni tra il primo e l'ultimo
 
 _LOCK = threading.Lock()
-_CACHE: dict[tuple, list[dict] | Exception] = {}
+_CACHE: dict[tuple, list[dict] | Exception | tuple[Exception, float]] = {}
 _COMUNE: dict[str, tuple | None] = {}  # id evento → comune del luogo (calcolato una volta, condiviso dalle istanze)
 
 
@@ -76,25 +80,47 @@ class _Budget:
         self.calls = 0
 
 
-def _get(client: httpx.Client, key: str, params: dict, budget: _Budget) -> dict:
-    """Una richiesta. Gli errori non contengono l'URL: c'è la chiave."""
-    if budget.calls >= MAX_CALLS:
-        raise httpx.HTTPError(f"Ticketmaster: oltre {MAX_CALLS} chiamate in un giro")
-    budget.calls += 1
+class TransientError(httpx.HTTPError):
+    """Errore che può passare da solo (429, 5xx, rete): il secondo giro dell'import lo riprova davvero, non lo trova in cache."""
+
+
+def _backoff(res: httpx.Response | None, attempt: int) -> float:
+    """Attesa prima del nuovo tentativo dopo un 429: Retry-After (in secondi, con tetto) o 2, 4, 8 s più un po' di jitter."""
     try:
-        res = client.get(API, params=params | {"apikey": key}, headers={"Accept": "application/json"})
-        res.raise_for_status()
-        return res.json()
-    except httpx.HTTPStatusError as e:
-        raise httpx.HTTPError(f"Ticketmaster HTTP {e.response.status_code}") from None
-    except httpx.HTTPError as e:
-        raise httpx.HTTPError(f"Ticketmaster {type(e).__name__}") from None
+        wait = float(res.headers.get("Retry-After", "")) if res is not None else math.nan
     except ValueError:
-        raise httpx.HTTPError("Ticketmaster: risposta non JSON") from None
-    except Exception as e:  # anche un'eccezione inattesa (es. InvalidURL) non deve portarsi dietro l'URL
-        raise httpx.HTTPError(f"Ticketmaster {type(e).__name__}") from None
-    finally:
-        time.sleep(PAUSE)
+        wait = math.nan
+    if math.isnan(wait) or wait < 0:
+        wait = 2.0 * 2 ** attempt + random.random()
+    return min(wait, RETRY_AFTER_MAX)
+
+
+def _get(client: httpx.Client, key: str, params: dict, budget: _Budget) -> dict:
+    """Una richiesta (con nuovi tentativi sul 429). Gli errori non contengono l'URL: c'è la chiave."""
+    for attempt in range(RETRIES_429 + 1):
+        if budget.calls >= MAX_CALLS:
+            raise httpx.HTTPError(f"Ticketmaster: oltre {MAX_CALLS} chiamate in un giro")
+        budget.calls += 1
+        res: httpx.Response | None = None
+        try:
+            res = client.get(API, params=params | {"apikey": key}, headers={"Accept": "application/json"})
+            res.raise_for_status()
+            return res.json()
+        except httpx.HTTPStatusError as e:
+            code = e.response.status_code
+            if code == 429 and attempt < RETRIES_429:
+                time.sleep(_backoff(res, attempt))
+                continue
+            raise (TransientError if code == 429 or code >= 500 else httpx.HTTPError)(f"Ticketmaster HTTP {code}") from None
+        except httpx.HTTPError as e:
+            raise TransientError(f"Ticketmaster {type(e).__name__}") from None
+        except ValueError:
+            raise httpx.HTTPError("Ticketmaster: risposta non JSON") from None
+        except Exception as e:  # anche un'eccezione inattesa (es. InvalidURL) non deve portarsi dietro l'URL
+            raise httpx.HTTPError(f"Ticketmaster {type(e).__name__}") from None
+        finally:
+            time.sleep(PAUSE)
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _iso(t: datetime) -> str:
@@ -118,15 +144,23 @@ def _window(client, key, start: datetime, end: datetime, budget: _Budget) -> Ite
 
 
 def fetch_italy(client: httpx.Client, now: datetime, horizon_days: int) -> list[dict]:
-    """Eventi grezzi di tutta l'Italia per i prossimi `horizon_days`: una volta per processo (le fonti girano in thread)."""
+    """Eventi grezzi di tutta l'Italia per i prossimi `horizon_days`: una volta per processo (le fonti girano in thread).
+    Un errore si ricorda, così le altre regioni non rifanno 300 chiamate; se è transitorio (429, 5xx, rete) solo per
+    TRANSIENT_TTL secondi: il secondo giro dell'import, dopo l'attesa, richiama davvero la API."""
     cache_key = (now.date().isoformat(), horizon_days)
     with _LOCK:
-        if cache_key not in _CACHE:
+        hit = _CACHE.get(cache_key)
+        if isinstance(hit, tuple) and time.monotonic() - hit[1] >= TRANSIENT_TTL:
+            hit = None
+        if hit is None:
             try:
-                _CACHE[cache_key] = _fetch(client, now, horizon_days)
-            except Exception as e:  # anche l'errore si ricorda: le altre regioni non rifanno 300 chiamate
-                _CACHE[cache_key] = e
-        got = _CACHE[cache_key]
+                hit = _fetch(client, now, horizon_days)
+            except TransientError as e:
+                hit = (e, time.monotonic())
+            except Exception as e:
+                hit = e
+            _CACHE[cache_key] = hit
+        got = hit[0] if isinstance(hit, tuple) else hit
     if isinstance(got, Exception):
         raise got
     return got
