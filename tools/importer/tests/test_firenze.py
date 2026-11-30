@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from adapters import SOURCES, with_code_sources  # noqa: E402
-from adapters.firenze import API, BASE, FIRENZE_VIEWBOX, FirenzeAdapter  # noqa: E402
+from adapters.firenze import API, BASE, FIRENZE_VIEWBOX, FirenzeAdapter, _category  # noqa: E402
 from mapping import ROME, event_id  # noqa: E402
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
@@ -143,3 +143,53 @@ def test_registrata_come_fonte_regionale_solo_con_fonti_toscane():
     assert con["comune-firenze-opendata"].base == BASE and con["comune-firenze-opendata"].region == "Toscana"
     assert "comune-firenze-opendata" not in with_code_sources({"lana": fonte("Trentino-Alto Adige")})
     assert "comune-firenze-opendata" in SOURCES  # il registro ha comuni toscani attivi
+
+
+# --- categorie: il dataset non ne ha (30/11/2026: 61 eventi su 115 finivano in «other») ---
+
+@pytest.mark.parametrize("title, venue, expected", [
+    # titoli reali del dataset del 30/11/2026, con la loro sede
+    ("Arisa - Live Tour", "Teatro Verdi", "music"),
+    ("Mozart & Rossini, Arie e duetti a St. Mark's", "Chiesa di St. Mark's", "music"),
+    ("I Poeti del Piano Solo - Tania Giannouli", "Museo dell'Opera del Duomo", "music"),
+    ("Firenze Rocks 2027 - anteprima", "Visarno Arena", "music"),
+    ("Roberto Bolle and Friends", "Teatro del Maggio Musicale Fiorentino", "music"),
+    ("Savonarola Antiquaria", "Piazza Savonarola", "market"),
+    ("La Fierucola", "Piazza del Carmine", "market"),
+    ("Calici sotto l'albero", "Hotel Albani", "food"),
+    ("Giunti Odeon programmazione", "Giunti Odeon. Libreria e cinema", "culture"),
+    ("Bibliobus nei cinque quartieri della città", "Città di Firenze", "culture"),
+    ("Giotto in Santa Croce - Restauro Cappella Bardi", "Basilica di Santa Croce", "culture"),
+    ("Basquiat - In Italian", "Palazzo Strozzi", "culture"),
+    ("Danielle Mckinney. Tra Noi", "Museo Novecento", "culture"),
+    ("La governante di Cavour al Niccolini", "Teatro Niccolini", "culture"),
+    ("Dopo l'acqua, la memoria. Firenze 1966-2026", "Biblioteca delle Oblate", "culture"),
+    # senza segnali restano «other»
+    ("Autunno fiorentino", "Città di Firenze", "other"),
+    ("Luxury Meets Craftsmanship - Trame di Natale", "Il Tornabuoni Hotel", "other"),
+    ("Evento senza sede", "", "other"),
+])
+def test_categoria_da_titolo_e_sede(title, venue, expected):
+    assert _category(title, venue) == expected
+
+
+def test_le_parole_comuni_del_titolo_vincono_sulla_sede():
+    # «concerto» è nelle parole comuni: music, anche se la sede (un museo) direbbe culture
+    assert _category("Concerto di Natale", "Museo Stibbert") == "music"
+    # «bambini» (kids) non viene scavalcata dalla sede
+    assert _category("Laboratorio per bambini", "Palazzo Medici Riccardi") == "kids"
+
+
+def test_la_categoria_dell_evento_usa_la_sede_dell_appuntamento():
+    f = feature(90)  # «Madame», Teatro Cartiere Carrara ex Tuscany Hall: nel titolo non c'è nulla
+    assert convert(f)[0]["category"] == "culture"
+    f["properties"]["appuntamenti"] = "Madame\nQuando:\n30/11/2026 dalle 20:45\nDove:\nPiazza della Signoria"
+    assert convert(f)[0]["category"] == "other"
+    f["properties"]["titolo"] = "Calici sotto l'albero"
+    assert convert(f)[0]["category"] == "food"
+
+
+def test_le_parole_di_firenze_non_toccano_le_altre_fonti():
+    import mapping
+    assert mapping.category_from_title("Savonarola Antiquaria") is None  # «antiquaria» non è nelle parole comuni
+    assert mapping.category_from_title("Arisa - Live Tour") is None

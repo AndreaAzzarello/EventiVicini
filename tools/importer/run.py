@@ -124,6 +124,10 @@ def zero_reason(health: dict | None, slug: str, today: date) -> str:
 
 
 REREAD_WAIT = 60  # attesa prima della rilettura di una regione a zero eventi
+LATE_WAIT = 600  # secondi, dall'ultimo fallimento di connessione, prima del giro finale (si attende solo il residuo)
+LATE_MAX = 40  # fonti al massimo nel giro finale
+LATE_BUDGET = 900  # secondi massimi del giro finale (dopo l'attesa): scaduti, non si avviano altre fonti
+LATE_CHUNK = 4  # fonti per blocco: se un blocco fallisce tutto nella stessa subnet, il resto di quella subnet non si tenta
 HOLD_DAYS = 3  # giorni consecutivi a zero eventi, oggi compreso, oltre i quali una regione che ieri ne aveva non si «tiene» più: exit 1
 HELD_ERROR = "nessun evento anche alla rilettura: tengo quelli di ieri"
 
@@ -133,7 +137,7 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
             retry_wait: float | None = None, unreachable_state: dict[str, dict] | None = None,
             source_budget: float | None = None, health: dict | None = None, reread_wait: float | None = None,
             yesterday_of: Callable[[str], int | None] | None = None, held_out: dict[str, dict] | None = None,
-            force_zero: tuple[str, bool] | None = None) -> list[dict]:
+            force_zero: tuple[str, bool] | None = None, late_wait: float | None = None) -> list[dict]:
     """stats (opzionale): per fonte {"events", "skipped", "excluded", "error"}; "error" None = la fonte ha risposto.
     excluded (opzionale): riceve le pagine scartate dal filtro anti-avvisi, {"id", "title", "reason", "source", "region"}.
     retry_wait (opzionale): a fine giro le fonti che non hanno risposto si riprovano una volta dopo tanti secondi; in stats
@@ -150,10 +154,18 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
     meno di HOLD_DAYS giorni consecutivi; held_out riceve {regione: {before, days, left}}. yesterday_of(slug) → eventi di ieri
     (None = sconosciuto, vale «ne aveva»; 0 = mai avuti: la regione non si tiene). Senza `health` (prove con --source) niente di tutto questo.
     force_zero = (regione, sempre): solo prova in dry-run, scarta gli eventi della regione al primo giro (anche alla rilettura con sempre).
+    late_wait (opzionale, serve unreachable_state): giro finale per le fonti dei Comuni che hanno fallito la connessione («connect»:
+    ConnectError, ConnectTimeout, reset in handshake) e che il secondo giro non riprova. Si aspetta fino a late_wait secondi dall'ultimo
+    fallimento, poi si riprovano al massimo LATE_MAX fonti, a blocchi di LATE_CHUNK e per non più di LATE_BUDGET secondi, con gli stessi
+    limiti per IP e subnet e robots.txt riletto (ogni events() crea il suo Fetcher). Un blocco che fallisce tutto nella stessa subnet
+    esclude il resto di quella subnet. Succede prima di ogni scrittura su Firestore. Lo stato degli host non avanza due volte nello
+    stesso giorno: il fallimento del primo giro vale anche per il giro finale, un successo lo azzera. In stats: "late" ("ok",
+    "fallito", "non tentata") e "first_error".
     """
     events: dict[tuple, dict] = {}
     owner: dict[tuple, str] = {}  # chiave di deduplica → fonte che ha tenuto l'evento
     stats = {} if stats is None else stats
+    fail_at: dict[str, float] = {}  # fonte → istante dell'ultimo fallimento di connessione (per l'attesa del giro finale)
 
     METER.attach(client)
     today = now.date()
@@ -184,6 +196,8 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
             log.exception("%s: errore imprevisto", name)
             found, error = [], logsafe.redact(f"{type(e).__name__}: {e}")
         seconds, requests = METER.stop()
+        if kind == "connect":
+            fail_at[name] = time.monotonic()
         log.info("%s: %s s, %d richieste, %s", name, f"{seconds:.1f}".replace(".", ","), requests,
                  f"errore ({error[:120]})" if error else f"ok, {len(found)} eventi grezzi")  # subito: lo stdout del job si legge mentre gira
         return Got(found, error, seconds, requests, kind)
@@ -229,7 +243,7 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
                                 f"era giù dal {date.fromisoformat(back):%d/%m}" if back else "molti host erano fermi", len(parked))
         return pre
 
-    def process(batch: list[str], probe: bool = True, rereading: bool = False) -> None:
+    def process(batch: list[str], probe: bool = True, rereading: bool = False, late: bool = False) -> None:
         pre: dict[str, Got] = {}
         with ThreadPoolExecutor(WORKERS) as pool:
             order = batch
@@ -238,7 +252,7 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
                 order = interleave(batch, lambda n: gate.net.subnet(urlsplit(SOURCES[n].base).netloc))
                 pre = probe_clusters(batch) if probe else {}
             todo = [n for n in order if n not in pre]
-            done = pre | dict(zip(todo, pool.map(fetch, todo)))
+            done = pre | dict(zip(todo, pool.map(lambda n: fetch(n, force=late), todo)))  # late: gli host sono parcheggiati dal primo giro
             fetched = [done[n] for n in batch]
         # Geocoding (Nominatim, 1 richiesta/s in tutto) in sequenza, dagli eventi più vicini nel tempo: se il budget
         # di richieste del giro finisce, i più lontani restano senza geocoding e lo prendono nei giorni dopo.
@@ -255,7 +269,7 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
             if (host := host_of(name)) and got.kind not in ("parked", "cluster"):  # lo stato degli host si aggiorna nel thread principale
                 if error is None:
                     unreachable.ok(unreachable_state, host)
-                elif got.kind == "connect":
+                elif got.kind == "connect" and not late:  # il giro finale non fa avanzare la scala una seconda volta
                     unreachable.fail(unreachable_state, host, today, error)
             if error:
                 log.error("%s: fonte non raggiungibile (%s), la salto", name, error)
@@ -307,6 +321,42 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
         if https_images:
             log.info("Immagini http portate a https: %d in %d fonti", sum(https_images.values()), sum(1 for v in https_images.values() if v))
 
+    def retry_late(all_names: list[str]) -> None:
+        """Giro finale per le fonti che hanno fallito la connessione (vedi late_wait nel docstring di collect)."""
+        cand = [n for n in all_names if stats[n].get("connect") and host_of(n) and n in fail_at][:LATE_MAX]
+        if not cand:
+            return
+        first = {n: stats[n]["error"] for n in cand}
+        wait = max(0.0, late_wait - (time.monotonic() - max(fail_at[n] for n in cand)))
+        log.warning("%d fonti senza connessione: giro finale tra %d s (al massimo %d s di lavoro)", len(cand), wait, LATE_BUDGET)
+        time.sleep(wait)
+        gate = httpfetch.DEFAULT_GATE
+        sub: Callable[[str], str | None] = (lambda n: gate.net.subnet(host_of(n))) if gate is not None else (lambda n: None)
+        if gate is not None:
+            gate.net.prefetch(host_of(n) for n in cand)
+        queue = interleave(cand, sub) if gate is not None else list(cand)
+        tried: list[str] = []
+        down: set[str] = set()
+        started = time.monotonic()
+        while queue and time.monotonic() - started <= LATE_BUDGET:
+            queue = [n for n in queue if sub(n) not in down]
+            chunk, queue = queue[:LATE_CHUNK], queue[LATE_CHUNK:]
+            if not chunk:
+                break
+            process(chunk, probe=False, late=True)
+            tried += chunk
+            for net in {sub(n) for n in tried if sub(n) and not sub(n).startswith("host:")}:
+                members = [n for n in tried if sub(n) == net]
+                if len(members) >= clusters.CANARIES and all(stats[n].get("connect") for n in members):
+                    down.add(net)  # nessuna risponde: la subnet è ancora giù, il resto non si tenta
+        for n in cand:
+            if n in tried:
+                stats[n] |= {"late": "fallito" if stats[n]["error"] else "ok", "first_error": first[n]}
+            else:
+                stats[n]["late"] = "non tentata"
+        log.info("Giro finale: %d fonti recuperate su %d tentate (%d non tentate)",
+                 sum(1 for n in tried if not stats[n]["error"]), len(tried), len(cand) - len(tried))
+
     process(names)
     failed = [n for n in names if stats[n]["error"] and not any(stats[n].get(k) for k in ("parked", "cluster", "connect", "budget"))]
     if failed and retry_wait is not None:
@@ -317,6 +367,8 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
         for n in failed:
             stats[n] |= {"retry": "fallito" if stats[n]["error"] else "ok", "first_error": first[n]}
         log.info("Secondo tentativo: %d fonti recuperate su %d", sum(1 for n in failed if not stats[n]["error"]), len(failed))
+    if late_wait is not None and unreachable_state is not None:
+        retry_late(names)
     if health is not None:
         hold_zero_regions(names, events, stats, process, today, health, reread_wait, yesterday_of, held_out)
         sourcehealth.update(health, stats, today)
@@ -884,7 +936,8 @@ def skipped_sources(collected: dict[str, dict], previous: dict[str, dict]) -> li
             before = sum(c.get("events", 0) for c in comuni)
         else:
             before = next((c.get("events", 0) for c in comuni if c["slug"] == slugify(a.city)), 0)
-        out.append({"source": name, "city": a.city, "region": region, "error": str(st["error"])[:160], "before": before})
+        out.append({"source": name, "city": a.city, "region": region, "error": str(st["error"])[:160], "before": before,
+                    "regional": bool(getattr(a, "regional", False))})
     return out
 
 
@@ -898,8 +951,8 @@ def summary(stats: dict[str, dict], sources: dict) -> str:
     """Tabella eventi per comune, errori e comuni a zero; va anche nel riepilogo del job GitHub."""
     lines = ["| comune | eventi | senza coordinate | errore |", "|---|---|---|---|"]
     for name, st in sorted(stats.items()):
-        retried = " (anche al secondo tentativo)" if st.get("retry") == "fallito" else ""
-        done = "riuscita al secondo tentativo" if st.get("retry") == "ok" else ""
+        retried = " (anche al secondo tentativo)" if st.get("retry") == "fallito" else " (anche al giro finale)" if st.get("late") == "fallito" else ""
+        done = "riuscita al secondo tentativo" if st.get("retry") == "ok" else "riuscita al giro finale" if st.get("late") == "ok" else ""
         lines.append(f"| {sources[name].city} | {st['events']} | {st['skipped']} | {(st['error'] or '') + retried}{done} |")
     zero = [sources[n].city for n, st in sorted(stats.items()) if st["events"] == 0]
     errors = [sources[n].city for n, st in sorted(stats.items()) if st["error"]]
@@ -974,6 +1027,8 @@ def _main(argv: list[str] | None = None) -> int:
                    help="secondi concessi a ogni fonte dei Comuni (0 = nessun tetto); oltre, la fonte è saltata")
     p.add_argument("--retry-wait", type=float, default=300,
                    help="secondi prima di riprovare, a fine giro, le fonti non raggiungibili (0 = subito, -1 = non riprovare)")
+    p.add_argument("--late-wait", type=float, default=LATE_WAIT,
+                   help="secondi dall'ultimo fallimento prima del giro finale per le fonti che non si sono connesse (-1 = nessun giro finale)")
     p.add_argument("--reread-wait", type=float, default=REREAD_WAIT,
                    help="secondi prima di rileggere, senza cache, le fonti di una regione che oggi risulta a zero eventi (-1 = non rileggere)")
     p.add_argument("--ip-interval", type=float, default=IP_INTERVAL,
@@ -1029,7 +1084,8 @@ def _main(argv: list[str] | None = None) -> int:
             events = collect(client, geocoder, names, now, args.horizon_days, stats, excluded,
                              None if args.retry_wait < 0 else args.retry_wait, state, args.source_budget or None, health,
                              None if args.reread_wait < 0 else args.reread_wait, yesterday_of, held,
-                             (zero_test, os.environ.get("FORZA_SEMPRE") == "true") if zero_test else None)
+                             (zero_test, os.environ.get("FORZA_SEMPRE") == "true") if zero_test else None,
+                             None if args.late_wait < 0 else args.late_wait)
             centers = {} if args.dry_run or args.source else find_centers(names, geocoder)
         finally:
             geocoder.save()
@@ -1136,7 +1192,7 @@ def _main(argv: list[str] | None = None) -> int:
             "skipped_sources": skipped_sources(collected, previous), "source_events": source_events(collected), "net": net,
             "held_regions": [{"region": r} | v for r, v in sorted(held.items())],
             "coverage": coverage_metrics(collected, coverage_docs, state, health, now.date()),
-            "retried_ok": sorted(SOURCES[n].city for n, st in collected.items() if st.get("retry") == "ok")}), encoding="utf-8")
+            "retried_ok": sorted(SOURCES[n].city for n, st in collected.items() if st.get("retry") == "ok" or st.get("late") == "ok")}), encoding="utf-8")
     return 0
 
 

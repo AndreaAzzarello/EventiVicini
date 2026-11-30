@@ -146,3 +146,50 @@ def test_parti_scritte_prima_senza_weekend_danno_zero_righe_e_sitemap_invariata(
     sitemap.write_part(tmp_path / "sitemap-umbria.json", "umbria", [["e001", "evento", "terni", NOW + H]], NOW)
     assert "weekend" not in json.loads((tmp_path / "sitemap-umbria.json").read_text(encoding="utf-8"))
     assert sitemap.load_weekend(tmp_path) == {"umbria": []}
+
+
+# --- domenica: il bundle porta anche il weekend successivo (lunedì 30/11: nessuna fascia fino al cleanup delle 09:49)
+
+SUN = ms("2026-11-29T08:17:00+01:00")  # domenica, ora dell'import
+NEXT_LO = ms("2026-12-04T18:00:00+01:00")
+NEXT_HI = ms("2026-12-06T23:59:59.999+01:00")
+MON = ms("2026-11-30T00:30:00+01:00")
+
+
+def test_finestre_una_sola_dal_lunedi_al_sabato_due_la_domenica():
+    for day in range(23, 29):  # lun 23 … sab 28
+        now = ms(f"2026-11-{day}T12:00:00+01:00")
+        assert weekend.windows(now) == [weekend.window(now)]
+    assert weekend.windows(ms("2026-11-27T17:00:00+01:00")) == [(LO, HI)]  # venerdì prima delle 18
+    assert weekend.windows(SUN) == [(LO, HI), (NEXT_LO, NEXT_HI)]
+    assert weekend.windows(ms("2026-11-29T23:59:00+01:00")) == [(LO, HI), (NEXT_LO, NEXT_HI)]
+    assert weekend.windows(MON) == [(NEXT_LO, NEXT_HI)]
+
+
+def test_domenica_le_righe_candidate_coprono_il_weekend_in_corso_e_il_successivo():
+    events = [ev(1, "a", start=SUN + 5 * H), ev(2, "b", start=NEXT_LO + H), ev(3, "c", start=NEXT_HI - H, dur=H // 2), ev(4, "d", start=NEXT_HI + H)]
+    assert sorted(r[0] for r in weekend.part_rows(events, SUN)) == ["e001", "e002", "e003"]
+    assert sorted(r[0] for r in weekend.part_rows(events, NOW)) == ["e001"]  # mercoledì: solo il weekend che arriva
+
+
+def test_domenica_il_tetto_per_regione_vale_per_finestra():
+    now = [ev(i, city=f"a{i}", start=SUN + H) for i in range(1, 80)]
+    nxt = [ev(100 + i, city=f"b{i}", start=NEXT_LO + H) for i in range(1, 80)]
+    rows = weekend.part_rows(now + nxt, SUN)
+    assert len(rows) == 2 * weekend.PER_REGION
+
+
+def test_lunedi_il_merge_tiene_le_righe_scritte_la_domenica_per_il_weekend_successivo():
+    sunday_part = weekend.part_rows([ev(1, "a", start=SUN + 5 * H), ev(2, "b", start=NEXT_LO + H), ev(3, "c", start=NEXT_LO + 2 * H)], SUN)
+    assert len(sunday_part) == 3
+    # lunedì l'import non ha altre righe (nessun evento nuovo): il bundle ha il weekend successivo, senza quello appena finito
+    assert sorted(r[0] for r in weekend.merge({"emilia-romagna": sunday_part}, MON)) == ["e002", "e003"]
+    # la domenica stessa il merge tiene entrambi, ognuno con il suo tetto
+    assert sorted(r[0] for r in weekend.merge({"emilia-romagna": sunday_part}, SUN)) == ["e001", "e002", "e003"]
+
+
+def test_domenica_il_merge_non_supera_il_tetto_per_finestra(monkeypatch):
+    monkeypatch.setattr(weekend, "TOTAL", 3)
+    part = weekend.part_rows([ev(i, city=f"a{i}", start=SUN + H) for i in range(1, 8)] +
+                             [ev(100 + i, city=f"b{i}", start=NEXT_LO + H) for i in range(1, 8)], SUN)
+    assert len(weekend.merge({"x": part}, SUN)) == 6

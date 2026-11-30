@@ -488,3 +488,65 @@ def test_solo_ticketmaster_senza_chiave(monkeypatch):
     for n in [n for n in run.SOURCES if n.startswith("ticketmaster-")]:
         monkeypatch.delitem(run.SOURCES, n)
     assert run.main(["--dry-run", "--solo-ticketmaster"]) == 1
+
+
+# --- 429: nuovi tentativi con attesa, errori transitori non ricordati (import #98 e #100: 20 job, una chiave) ---
+
+def _flaky(statuses, headers=None):
+    """Client che risponde con gli stati dati (poi 200 con una pagina vuota); registra le richieste."""
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        if len(calls) <= len(statuses) and statuses[len(calls) - 1] != 200:
+            return httpx.Response(statuses[len(calls) - 1], json={}, headers=headers or {})
+        return httpx.Response(200, json={"page": {"totalElements": 0, "totalPages": 0}})
+
+    return httpx.Client(transport=httpx.MockTransport(handler)), calls
+
+
+def test_429_recuperato_al_secondo_colpo(monkeypatch):
+    waits = []
+    monkeypatch.setattr(tm.time, "sleep", waits.append)
+    client, calls = _flaky([429])
+    tm.fetch_italy(client, NOW, 7)
+    assert len(calls) == 2  # una finestra: 429, poi 200
+    assert any(w >= 2 for w in waits)  # attesa di backoff, non solo la pausa tra richieste
+
+
+def test_429_rispetta_retry_after(monkeypatch):
+    waits = []
+    monkeypatch.setattr(tm.time, "sleep", waits.append)
+    client, _ = _flaky([429], {"Retry-After": "7"})
+    tm.fetch_italy(client, NOW, 7)
+    assert 7.0 in waits
+    waits.clear()
+    tm._CACHE.clear()
+    client, _ = _flaky([429], {"Retry-After": "9999"})
+    tm.fetch_italy(client, NOW, 7)
+    assert tm.RETRY_AFTER_MAX in waits and 9999.0 not in waits  # tetto
+
+
+def test_429_persistente_si_ferma_e_conta_le_chiamate(monkeypatch):
+    client, calls = _flaky([429] * 10)
+    with pytest.raises(httpx.HTTPError, match="HTTP 429") as e:
+        tm.fetch_italy(client, NOW, 7)
+    assert len(calls) == tm.RETRIES_429 + 1 and KEY not in str(e.value)
+
+
+def test_errore_transitorio_non_e_ricordato_dal_secondo_giro(monkeypatch):
+    monkeypatch.setattr(tm, "TRANSIENT_TTL", 0)  # il secondo giro arriva dopo 300 s
+    client, calls = _flaky([429] * 4)
+    with pytest.raises(httpx.HTTPError):
+        tm.fetch_italy(client, NOW, 7)
+    first = len(calls)
+    tm.fetch_italy(client, NOW, 7)  # secondo giro: richiama la API (ora risponde 200)
+    assert len(calls) > first
+
+
+def test_errore_transitorio_condiviso_dalle_altre_regioni_dello_stesso_giro():
+    client, calls = _flaky([429] * 4)
+    for _ in range(2):
+        with pytest.raises(httpx.HTTPError):
+            tm.fetch_italy(client, NOW, 7)
+    assert len(calls) == tm.RETRIES_429 + 1  # la seconda regione non rifà le richieste

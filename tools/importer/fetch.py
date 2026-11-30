@@ -21,6 +21,7 @@ log = logging.getLogger("importer")
 CACHE_DIR = Path(__file__).parent / ".httpcache"
 RETRY_STATUS = {429, 500, 502, 503, 504}
 CONNECT_FAILED = (httpx.ConnectError, httpx.ConnectTimeout)  # l'host non risponde: ritentare subito non serve
+CONNECT_WHY = {t.__name__ for t in CONNECT_FAILED}  # come compaiono in Fetcher._why
 #: limiti per IP e subnet condivisi da tutti i Fetcher (ogni adapter ne crea uno suo); li imposta run.py, i comandi a mano non ne hanno
 DEFAULT_GATE: NetGate | None = None
 #: rilettura «fresca» (run.py, regione a zero eventi): get() non manda i validatori della cache (If-None-Match / If-Modified-Since,
@@ -33,7 +34,19 @@ class Blocked(Exception):
 
 
 class RobotsUnknown(Exception):
-    """robots.txt non raggiungibile (5xx o rete): per prudenza non si visita nulla."""
+    """robots.txt non raggiungibile (5xx o rete): per prudenza non si visita nulla.
+    `connect`: il motivo è una connessione fallita (host che non risponde), non un 5xx, un 429 o un timeout di lettura."""
+
+    def __init__(self, message: str, connect: bool = False):
+        super().__init__(message)
+        self.connect = connect
+
+
+def robots_error(e: RobotsUnknown) -> httpx.HTTPError:
+    """Errore per run.py: ConnectError (host parcheggiato) solo se la connessione è fallita davvero; un 5xx, un 429 o un
+    timeout di lettura su robots.txt è un errore generico, quindi la fonte va al secondo giro e non nel parcheggio (Sarego, 30/11)."""
+    msg = f"robots.txt non raggiungibile ({e})"
+    return httpx.ConnectError(msg) if e.connect else httpx.HTTPError(msg)
 
 
 class Fetcher:
@@ -125,7 +138,7 @@ class Fetcher:
             log.warning("robots.txt non permette %s", e)
             return None
         except RobotsUnknown as e:
-            raise httpx.ConnectError(f"robots.txt non raggiungibile ({e})") from e
+            raise robots_error(e) from e
 
     def get(self, url: str, params: dict | None = None, headers: dict | None = None,
             timeout: httpx.Timeout | float | None = None) -> httpx.Response:
@@ -133,7 +146,7 @@ class Fetcher:
             url = str(httpx.URL(url).copy_merge_params(params))
         ok = self.allowed(url)
         if ok is None:
-            raise RobotsUnknown(f"{url} [{self.why_unknown(url)}]")
+            raise RobotsUnknown(f"{url} [{self.why_unknown(url)}]", self.why_unknown(url) in CONNECT_WHY)
         if not ok:
             raise Blocked(url)
         host = urlsplit(url).netloc
@@ -160,7 +173,7 @@ class Fetcher:
         """POST di un form (paginatori ASP.NET, #85): stessi robots.txt, attese per host e limiti per IP/subnet di get(); niente cache."""
         ok = self.allowed(url)
         if ok is None:
-            raise RobotsUnknown(f"{url} [{self.why_unknown(url)}]")
+            raise RobotsUnknown(f"{url} [{self.why_unknown(url)}]", self.why_unknown(url) in CONNECT_WHY)
         if not ok:
             raise Blocked(url)
         extra: dict = {"data": data}

@@ -41,6 +41,7 @@ DROP_WINDOW = 7  # giorni precedenti confrontati con oggi (la media assorbe il c
 DROP_MIN_DAYS = 3  # storico minimo per giudicare: prima l'avviso tace
 DROP_REGION_PCT = 0.20  # una regione sotto la media di oltre il 20% avvisa
 DROP_REGION_MIN_AVG = 30  # sotto questa media (eventi per regione) il numero è rumore (Molise, Basilicata)
+DROP_REGION_MIN_DELTA = 10  # e il calo deve valere almeno tanti eventi: in una regione piccola il 20% sono pochi eventi (Umbria 30/11: -7,5)
 DROP_SOURCE_MIN = 10  # una fonte con almeno tanti eventi in ognuno dei giorni della finestra che oggi è a zero, senza errore, avvisa
 DROP_HISTORY_DAYS = 14  # storico conservato nella cache
 DROP_KEEP_SOURCE_MAX = 5  # nello storico restano solo le fonti che hanno avuto almeno tanti eventi in un giorno
@@ -116,31 +117,57 @@ def update_sizes(stats: list[dict], old: dict[str, int]) -> dict[str, int]:
     return new
 
 
-def check_drop(stats: list[dict], history: dict, today: str) -> tuple[list[str], dict]:
+def skipped_value(region: str, x: dict, days: dict, past: list[str]) -> int:
+    """Eventi che una fonte saltata oggi dava negli ultimi giorni (restano in Firestore): l'ultimo valore dello storico per fonte;
+    senza storico (fonte con meno di DROP_KEEP_SOURCE_MAX eventi) gli eventi di ieri del comune. Una fonte regionale senza storico vale 0:
+    il suo «ieri» è il totale della regione e gonfierebbe la compensazione."""
+    key = f"{region}/{x.get('source')}"
+    for d in reversed(past):
+        if key in days[d].get("sources", {}):
+            return int(days[d]["sources"][key])
+    return 0 if x.get("regional") else int(x.get("before") or 0)
+
+
+def check_drop(stats: list[dict], history: dict, today: str, explained: list[str] | None = None) -> tuple[list[str], dict]:
     """(messaggi, storico aggiornato). Confronta oggi con la media dei DROP_WINDOW giorni precedenti dello storico.
 
-    Regione: avvisa se ha DROP_REGION_PCT in meno della media (con almeno DROP_MIN_DAYS giorni di storico e media da
-    DROP_REGION_MIN_AVG). Fonte: avvisa se oggi ha risposto (nessun errore: le fonti in errore non sono in `source_events`)
-    con zero eventi, mentre in ognuno dei giorni della finestra ne aveva almeno DROP_SOURCE_MIN.
-    history: {"days": {AAAA-MM-GG: {"regions": {slug: n}, "sources": {"regione/fonte": n}}}}. Oggi non entra nel confronto,
-    quindi rilanciare lo stesso giorno dà lo stesso esito."""
+    Regione: avvisa se ha DROP_REGION_PCT in meno della media, e almeno DROP_REGION_MIN_DELTA eventi in meno (con almeno
+    DROP_MIN_DAYS giorni di storico e media da DROP_REGION_MIN_AVG). Agli eventi di oggi si sommano quelli delle fonti saltate
+    (`skipped_sources`: restano in Firestore e sono ancora visibili): un calo che sparisce con quella somma è spiegato dalle fonti
+    saltate, non avvisa e finisce in `explained` (segnale giallo, se la lista è passata). Fonte: avvisa se oggi ha risposto (nessun
+    errore: le fonti in errore non sono in `source_events`) con zero eventi, mentre in ognuno dei giorni della finestra ne aveva
+    almeno DROP_SOURCE_MIN.
+    history: {"days": {AAAA-MM-GG: {"regions": {slug: n}, "sources": {"regione/fonte": n}}}}; per la regione si salvano gli eventi
+    visibili (oggi + fonti saltate). Oggi non entra nel confronto, quindi rilanciare lo stesso giorno dà lo stesso esito."""
     days = history.get("days") if isinstance(history.get("days"), dict) else {}
     past = sorted(d for d in days if d < today)[-DROP_WINDOW:]
     msgs: list[str] = []
     stats = [s for s in stats if s.get("region") not in {h["region"] for h in s.get("held_regions", [])}]  # tenute: né calo né storico
+    visible: dict[str, int] = {}
     for s in sorted(stats, key=lambda s: s.get("region", "")):
         region, events = s.get("region"), s.get("events")
         if not region or events is None:
             continue
+        skipped = [x for x in s.get("skipped_sources", []) if x.get("region", region) == region]
+        comp = sum(skipped_value(region, x, days, past) for x in skipped)
+        visible[region] = events + comp
         vals = [days[d]["regions"][region] for d in past if region in days[d].get("regions", {})]
-        if len(vals) >= DROP_MIN_DAYS and (avg := sum(vals) / len(vals)) >= DROP_REGION_MIN_AVG and events < avg * (1 - DROP_REGION_PCT):
-            msgs.append(f"Regione {region}: oggi {events} eventi, media degli ultimi {len(vals)} giorni {avg:.1f} ({(events - avg) / avg:+.0%})")
+        if len(vals) >= DROP_MIN_DAYS and (avg := sum(vals) / len(vals)) >= DROP_REGION_MIN_AVG:
+            def low(n: int) -> bool:
+                return n < avg * (1 - DROP_REGION_PCT) and avg - n >= DROP_REGION_MIN_DELTA
+            head = f"Regione {region}: oggi {events} eventi, media degli ultimi {len(vals)} giorni {avg:.1f} ({(events - avg) / avg:+.0%})"
+            if low(events) and comp and not low(events + comp):
+                if explained is not None:
+                    explained.append(f"{head}; {len(skipped)} fonti saltate valevano {comp} eventi, con quelli {events + comp} "
+                                     f"({(events + comp - avg) / avg:+.0%}): calo spiegato dalle fonti saltate")
+            elif low(events):
+                msgs.append(head + (f"; contando i {comp} eventi delle fonti saltate sarebbero {events + comp}" if comp else ""))
         for name, n in sorted((s.get("source_events") or {}).items()):
             vals = [days[d]["sources"][f"{region}/{name}"] for d in past if f"{region}/{name}" in days[d].get("sources", {})]
             if n == 0 and len(vals) >= DROP_MIN_DAYS and min(vals) >= DROP_SOURCE_MIN:
                 msgs.append(f"Fonte {region}/{name}: oggi 0 eventi senza errore, media degli ultimi {len(vals)} giorni {sum(vals) / len(vals):.1f}")
     today_doc = days.get(today, {"regions": {}, "sources": {}})
-    new_days = {**days, today: {"regions": {**today_doc.get("regions", {}), **{s["region"]: s["events"] for s in stats if s.get("region") and s.get("events") is not None}},
+    new_days = {**days, today: {"regions": {**today_doc.get("regions", {}), **{r: n for r, n in visible.items()}},
                                 "sources": {**today_doc.get("sources", {}), **{f"{s['region']}/{n}": v for s in stats if s.get("region") for n, v in (s.get("source_events") or {}).items()}}}}
     kept = sorted(new_days)[-DROP_HISTORY_DAYS:]
     new_days = {d: new_days[d] for d in kept}
@@ -473,17 +500,23 @@ def main(argv: list[str]) -> int:
         stats = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(Path(argv[1]).rglob("stats-*.json"))]
         out = Path(argv[2])
         today = datetime.now(ZoneInfo("Europe/Rome")).strftime("%Y-%m-%d")
-        msgs, new = check_drop(stats, load_history(out), today)
+        explained: list[str] = []
+        msgs, new = check_drop(stats, load_history(out), today, explained)
         out.write_text(json.dumps(new, sort_keys=True), encoding="utf-8")
         sys.stdout.reconfigure(encoding="utf-8")
         report = chr(10).join(msgs)
         print(report if msgs else "Nessun calo oltre soglia.")
+        for m in explained:
+            print(f"::warning title=Calo spiegato da fonti saltate::{m}")  # giallo: il job avviso-calo non parte
         if path := os.environ.get("GITHUB_OUTPUT"):
             with open(path, "a", encoding="utf-8") as f:
                 f.write(f"drop={str(bool(msgs)).lower()}" + chr(10) + "report<<DROP_EOF" + chr(10) + report + chr(10) + "DROP_EOF" + chr(10))
-        if msgs and (path := os.environ.get("GITHUB_STEP_SUMMARY")):
+        if (msgs or explained) and (path := os.environ.get("GITHUB_STEP_SUMMARY")):
             with open(path, "a", encoding="utf-8") as f:
-                f.write("### ⚠️ Calo di eventi" + chr(10) + chr(10) + chr(10).join(f"- {m}" for m in msgs) + chr(10))
+                if msgs:
+                    f.write("### ⚠️ Calo di eventi" + chr(10) + chr(10) + chr(10).join(f"- {m}" for m in msgs) + chr(10))
+                if explained:
+                    f.write("### Calo spiegato da fonti saltate" + chr(10) + chr(10) + chr(10).join(f"- {m}" for m in explained) + chr(10))
         return 0  # il fallimento lo decide il job avviso-calo: questo passo non blocca cache e sitemap
     if argv[:1] == ["simulate"]:
         if len(argv) > 1:

@@ -87,3 +87,29 @@ describe('pickWeekend', () => {
 		expect(pickWeekend(events, ms('2026-11-29T20:00:00+01:00'))).toHaveLength(3);
 	});
 });
+
+describe('pickWeekend dopo la domenica', () => {
+	// L'import di domenica porta anche il weekend successivo (tools/importer/weekend.py, `windows`): lunedì 00:30 la fascia non sparisce.
+	const SUN = ms('2026-11-29T08:17:00+01:00');
+	const MON = ms('2026-11-30T00:30:00+01:00');
+	const NEXT_LO = ms('2026-12-04T18:00:00+01:00');
+	const rows = () => [
+		ev('Modena', 'R1', { startTime: SUN + 5 * H, endTime: SUN + 7 * H }), // weekend appena finito
+		ev('Bologna', 'R2', { startTime: SUN + 6 * H, endTime: SUN + 8 * H }),
+		ev('Roma', 'R3', { startTime: SUN + 7 * H, endTime: SUN + 9 * H }),
+		ev('Lecce', 'R4', { startTime: NEXT_LO + H, endTime: NEXT_LO + 3 * H }),
+		ev('Bolzano', 'R5', { startTime: NEXT_LO + 2 * H, endTime: NEXT_LO + 4 * H }),
+		ev('Aosta', 'R6', { startTime: NEXT_LO + 3 * H, endTime: NEXT_LO + 5 * H })
+	];
+	it('lunedì 00:30 sceglie il weekend successivo e non quello appena finito', () => {
+		const out = pickWeekend(rows(), MON);
+		expect(out.map((e) => e.citySlug).sort()).toEqual(['aosta', 'bolzano', 'lecce']);
+	});
+	it('domenica sera sceglie ancora quello in corso', () => {
+		const out = pickWeekend(rows(), ms('2026-11-29T12:00:00+01:00'));
+		expect(out.map((e) => e.citySlug).sort()).toEqual(['bologna', 'modena', 'roma']);
+	});
+	it('con meno di 3 eventi del weekend successivo la fascia non c’è (come prima)', () => {
+		expect(pickWeekend(rows().slice(0, 5), MON)).toEqual([]);
+	});
+});

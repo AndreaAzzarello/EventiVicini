@@ -151,7 +151,7 @@ def test_le_fonti_a_posto_non_si_riprovano(monkeypatch):
 def test_skipped_sources_con_gli_eventi_di_ieri(monkeypatch):
     monkeypatch.setattr(run, "SOURCES", {"modena": Instabile(), "carpi": SimpleNamespace(region="Emilia-Romagna", city="Carpi")})
     out = skipped_sources({"modena": {"error": "timed out"}, "carpi": {"error": None}}, {"emilia-romagna": YESTERDAY})
-    assert out == [{"source": "modena", "city": "Modena", "region": "emilia-romagna", "error": "timed out", "before": 82}]
+    assert out == [{"source": "modena", "city": "Modena", "region": "emilia-romagna", "error": "timed out", "before": 82, "regional": False}]
 
 
 # --- riepilogo CI ---

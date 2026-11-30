@@ -10,7 +10,7 @@ Economiche e Turismo»; da citare come «Comune di Firenze» con il link alla sc
 robots.txt: datigis.comune.fi.it ammette tutto (`Disallow:` vuoto). Il portale dati data.comune.fi.it (link `datastore/download.php`
 della pagina del dataset) ha invece `Disallow: /`: NON si usa, solo il file diretto su datigis.
 
-Il record non ha immagine né categoria (imageUrl vuoto, categoria dal titolo). Le date sono solo giorni (AAAA-MM-GG); gli orari
+Il record non ha immagine né categoria (imageUrl vuoto, categoria dal titolo e, se non basta, dalla sede: vedi `_category`). Le date sono solo giorni (AAAA-MM-GG); gli orari
 stanno nel testo `appuntamenti` («GG/MM/AAAA dalle HH:MM alle HH:MM»), in ora di Roma. Le coordinate sono un MultiPoint (un punto
 per sede, non associato ai comuni dell'elenco `comuni`): si usa il primo, se cade nella provincia di Firenze.
 """
@@ -37,6 +37,33 @@ PROVINCE = "FI"
 CITY = "Firenze"
 MAX_FEATURES = 2000  # oggi circa 124: oltre qualcosa non va
 MAX_BYTES = 5_000_000
+
+# Categoria: il dataset non ne ha. Prima il titolo con le parole comuni a tutte le fonti (mapping.category_from_title), poi queste,
+# valide solo qui (nelle parole comuni cambierebbero la categoria di altre fonti), poi la sede dell'evento («Dove:»): una mostra a
+# Palazzo Strozzi o uno spettacolo al Teatro della Pergola non hanno quasi mai una parola utile nel titolo (30/11/2026: 61 su 115 «other»).
+TITLE_WORDS = [
+    ("music", re.compile(r"\b(arie|duetti|live tour|tour|piano solo|rocks?)\b", re.I)),
+    ("market", re.compile(r"\b(antiquaria|fierucola)\b", re.I)),
+    ("food", re.compile(r"\bcalici\b", re.I)),
+    ("culture", re.compile(r"\b(programmazione|biblio\w*|restauro|collezion\w*|visit[ae]|scuola\b.*\bscrittura)\b", re.I)),
+]
+VENUE_WORDS = [
+    ("music", re.compile(r"\b(maggio musicale|visarno)\b", re.I)),
+    ("culture", re.compile(r"\b(teatro|museo|musei|palazzo|galleria|biblioteca|archivio|basilica|chiesa|cinema|libreria|institut|fondazione|"
+                           r"murate|spazio|manifattura|scena|palagio)\b", re.I)),
+]
+
+
+def _category(title: str, venue: str) -> str:
+    """Categoria di un evento di Firenze: parole del titolo (comuni, poi di Firenze), poi la sede, altrimenti «other»."""
+    if cat := category_from_title(title):
+        return cat
+    for table, text in ((TITLE_WORDS, title), (VENUE_WORDS, venue)):
+        for cat, rx in table:
+            if rx.search(text):
+                return cat
+    return "other"
+
 
 DATE_RE = re.compile(r"\b(\d{2})/(\d{2})/(\d{4})(?:\s+dalle\s+(\d{1,2})[:.](\d{2})(?:\s+alle\s+(\d{1,2})[:.](\d{2}))?)?")
 
@@ -135,7 +162,7 @@ class FirenzeAdapter:
             "id": event_id(url),
             "title": title,
             "shortDescription": description,
-            "category": category_from_title(title) or "other",  # la descrizione porta troppo rumore (parole di sport in una mostra)
+            "category": _category(title, venue),  # la descrizione porta troppo rumore (parole di sport in una mostra)
             "priceType": map_price(description),
             "startTime": int(start.timestamp() * 1000),
             "endTime": int(end.timestamp() * 1000),
