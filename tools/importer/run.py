@@ -1084,10 +1084,18 @@ def _main(argv: list[str] | None = None) -> int:
         if not args.source:
             log.error("Nessuna fonte Ticketmaster: imposta TICKETMASTER_API_KEY")
             return 1
+    mac_names: list[str] | None = None  # elenco del Mac: nomi + fonti delle subnet `net:` (solo DNS), limitato alla regione in corso
+
+    def mac_list() -> list[str]:
+        nonlocal mac_names
+        if mac_names is None:
+            from scarica import resolved_list
+            mac_names = resolved_list(sources=SOURCES, only=lambda a: not args.regione or slugify(a.region) in args.regione)
+        return mac_names
+
     if args.fonti_mac:
         if args.fonti_mac.is_dir():
-            from scarica import read_list
-            with_file_sources(SOURCES, args.fonti_mac, read_list())
+            with_file_sources(SOURCES, args.fonti_mac, mac_list())
         else:
             log.warning("Cartella dei dati del Mac assente (%s): le sue fonti restano sulla rete", args.fonti_mac)
     names = args.source or [n for n, a in SOURCES.items() if not args.regione or slugify(a.region) in args.regione]
@@ -1177,8 +1185,7 @@ def _main(argv: list[str] | None = None) -> int:
                           follow_redirects=True) as live_client:
             if not args.no_liveness:  # controllo di pagina prima di segnare un evento come sparito (#56)
                 mac_results = read_mac_results(args.fonti_mac, now) if args.fonti_mac and args.fonti_mac.is_dir() else {}
-                from scarica import read_list
-                mac_hosts, mac_shared = mac_host_info(SOURCES, read_list())  # anche senza artifact: niente richieste (#70)
+                mac_hosts, mac_shared = mac_host_info(SOURCES, mac_list())  # anche senza artifact: niente richieste (#70)
                 if not mac_results:
                     log.warning("Verdetti del Mac assenti, scaduti o vuoti: le pagine delle sue fonti restano visibili, senza richieste")
                 checker = LiveChecker(live_client, {ev["sourceUrl"] for ev in events if ev.get("sourceUrl")}, HERE / ".httpcache",
