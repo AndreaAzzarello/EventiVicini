@@ -158,7 +158,7 @@ def check_drop(stats: list[dict], history: dict, today: str, explained: list[str
             head = f"Regione {region}: oggi {events} eventi, media degli ultimi {len(vals)} giorni {avg:.1f} ({(events - avg) / avg:+.0%})"
             if low(events) and comp and not low(events + comp):
                 if explained is not None:
-                    explained.append(f"{head}; {len(skipped)} fonti saltate valevano {comp} eventi, con quelli {events + comp} "
+                    explained.append(f"{head}; {len(skipped)} {'fonte saltata valeva' if len(skipped) == 1 else 'fonti saltate valevano'} {comp} eventi, con quelli {events + comp} "
                                      f"({(events + comp - avg) / avg:+.0%}): calo spiegato dalle fonti saltate")
             elif low(events):
                 msgs.append(head + (f"; contando i {comp} eventi delle fonti saltate sarebbero {events + comp}" if comp else ""))
@@ -257,7 +257,7 @@ def skipped_report(stats: list[dict]) -> tuple[list[str], list[str]]:
               "| comune | regione | eventi ieri | errore |", "|---|---|---|---|"]
     lines += [f"| {x['city']} | {x['region']} | {x['before']} | {x['error'].replace('|', '/')} |" for x in skipped]
     if share > SKIPPED_SHARE or big:
-        why = [f"{len(skipped)} fonti su {total} ({share:.0%}) non hanno risposto"] if share > SKIPPED_SHARE else []
+        why = [f"{len(skipped)} {'fonte' if len(skipped) == 1 else 'fonti'} su {total} ({share:.0%}) non {'ha' if len(skipped) == 1 else 'hanno'} risposto"] if share > SKIPPED_SHARE else []
         if big:
             why.append("comuni con più di %d eventi: %s" % (BIG_COMUNE, ", ".join(f"{x['city']} ({x['before']})" for x in big[:10])))
         warnings.append("::warning title=Import: fonti saltate::" + "; ".join(why) + ". Elenco nel riepilogo dell'esecuzione.")

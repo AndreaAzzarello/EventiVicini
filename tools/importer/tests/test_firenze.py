@@ -173,6 +173,14 @@ def test_categoria_da_titolo_e_sede(title, venue, expected):
     assert _category(title, venue) == expected
 
 
+def test_la_descrizione_decide_solo_per_ultima():
+    blunt = "A tre anni di distanza dal suo ultimo album in studio, James Blunt torna sulla scena musicale"
+    assert _category("James Blunt a Firenze", "", blunt) == "music"
+    assert _category("James Blunt a Firenze", "") == "other"  # senza descrizione nessun segnale
+    assert _category("Mostra di pittura", "Palazzo Strozzi", blunt) == "culture"  # la sede viene prima
+    assert _category("Autunno fiorentino", "Città di Firenze", "Una mostra con un nuovo allestimento") == "other"
+
+
 def test_le_parole_comuni_del_titolo_vincono_sulla_sede():
     # «concerto» è nelle parole comuni: music, anche se la sede (un museo) direbbe culture
     assert _category("Concerto di Natale", "Museo Stibbert") == "music"

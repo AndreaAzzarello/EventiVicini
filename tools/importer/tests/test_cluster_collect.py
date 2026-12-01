@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import fetch  # noqa: E402
@@ -214,3 +215,65 @@ def test_senza_limiti_di_rete_o_senza_stato_non_ci_sono_sentinelle(monkeypatch):
     monkeypatch.setattr(fetch, "DEFAULT_GATE", NetGate(Network(dns.get), ip_interval=0))
     run.collect(client, SimpleNamespace(), list(fonti), DAY, 60, {}, None, None, None)  # --source a mano: nessuno stato
     assert set(chiamate(fonti).values()) == {1}
+
+
+# --- giro finale: le subnet giù si riprovano dopo l'attesa ---
+
+def giro_finale(monkeypatch, fonti, dns, state, mondo, dopo_attesa, late_wait=600):
+    """Primo giro con il mondo com'è; allo sleep del giro finale `dopo_attesa(mondo)` cambia il mondo (il fornitore torna)."""
+    monkeypatch.setattr(run, "SOURCES", fonti)
+    monkeypatch.setattr(run, "WORKERS", 1)
+    attese: list[float] = []
+    monkeypatch.setattr(run.time, "sleep", lambda s: (attese.append(s), dopo_attesa(mondo)))
+    monkeypatch.setattr(fetch, "DEFAULT_GATE", NetGate(Network(dns.get), ip_interval=0))
+    stats: dict = {}
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    run.collect(client, SimpleNamespace(), list(fonti), DAY, 60, stats, None, None, state, late_wait=late_wait)
+    return stats, attese
+
+
+def test_giro_finale_subnet_tornata_il_gruppo_rientra(monkeypatch):
+    fonti, dns, mondo = mondo_di(n_giu=range(6))
+    state: dict = {}
+    stats, attese = giro_finale(monkeypatch, fonti, dns, state, mondo, lambda m: m.clear())
+    assert len(attese) == 1  # l'attesa del giro finale
+    assert chiamate(fonti) == {f"s{i}": (2 if i < 2 else 1) for i in range(6)}  # sentinelle due volte, le altre una (al giro finale)
+    assert all(not s["error"] and not s.get("cluster") for s in stats.values())
+    assert {s["late"] for s in stats.values()} == {"ok"} and stats["s4"]["first_error"]  # anche le non tentate al primo giro
+    assert state == {}  # voce net: tolta, nessuna scala per host
+
+
+def test_giro_finale_subnet_ancora_giu_solo_le_sentinelle_e_resta_cluster(monkeypatch):
+    fonti, dns, mondo = mondo_di(n_giu=range(6))
+    state: dict = {}
+    stats, _ = giro_finale(monkeypatch, fonti, dns, state, mondo, lambda m: None)
+    assert chiamate(fonti) == {"s0": 2, "s1": 2, "s2": 0, "s3": 0, "s4": 0, "s5": 0}  # niente tentativi sul resto del gruppo
+    assert set(state) == {NET} and state[NET]["since"] == "2026-11-07"  # nessuna scala per host, la subnet resta giù
+    assert all(s.get("cluster") and s["error"] for s in stats.values())
+    assert stats["s0"]["late"] == "fallito" and "late" not in stats["s3"]
+    assert "(anche al giro finale)" in run.summary(stats, run.SOURCES)
+
+
+def test_giro_finale_rientro_parziale_un_host_morto_resta_giu(monkeypatch):
+    fonti, dns, mondo = mondo_di(n_giu=range(6))
+    state: dict = {}
+
+    def torna_quasi_tutto(m):
+        m.clear()
+        m["s4"] = "connect"  # un host morto di suo
+
+    stats, _ = giro_finale(monkeypatch, fonti, dns, state, mondo, torna_quasi_tutto)
+    assert stats["s4"]["error"] and stats["s4"]["late"] == "fallito" and stats["s4"].get("connect")
+    assert all(not stats[f"s{i}"]["error"] for i in (0, 1, 2, 3, 5))
+    assert state == {}  # la subnet è ripresa; il fallimento al giro finale non fa avanzare la scala dell'host
+
+
+def test_giro_finale_senza_late_wait_le_subnet_giu_non_si_riprovano(monkeypatch):
+    fonti, dns, mondo = mondo_di(n_giu=range(6))
+    monkeypatch.setattr(run, "SOURCES", fonti)
+    monkeypatch.setattr(run, "WORKERS", 1)
+    monkeypatch.setattr(run.time, "sleep", lambda s: pytest.fail("nessuna attesa senza late_wait"))
+    monkeypatch.setattr(fetch, "DEFAULT_GATE", NetGate(Network(dns.get), ip_interval=0))
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200)))
+    run.collect(client, SimpleNamespace(), list(fonti), DAY, 60, {}, None, None, {})
+    assert chiamate(fonti) == {"s0": 1, "s1": 1, "s2": 0, "s3": 0, "s4": 0, "s5": 0}
