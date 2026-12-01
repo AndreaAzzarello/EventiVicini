@@ -37,3 +37,7 @@ torre-del-greco
 verghereto
 villeneuve
 volterra
+
+# Subnet intera: dal 01/12/2026 il fornitore (Fastweb-Boxxapps, ~111 fonti: Veneto, Emilia-Romagna, FVG) non risponde ai runner GitHub ma risponde da casa.
+# Le fonti comunali che stanno qui si scaricano dal Mac. Per tornare al runner togli la riga.
+net:93.56.55.0/24
