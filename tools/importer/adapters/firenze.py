@@ -52,13 +52,18 @@ VENUE_WORDS = [
     ("culture", re.compile(r"\b(teatro|museo|musei|palazzo|galleria|biblioteca|archivio|basilica|chiesa|cinema|libreria|institut|fondazione|"
                            r"murate|spazio|manifattura|scena|palagio)\b", re.I)),
 ]
+# Ultima risorsa, solo per chi resta «other»: la descrizione porta troppo rumore per decidere prima, ma «ultimo album in studio» è
+# quasi sempre un concerto (1/12/2026: «James Blunt a Firenze», senza sede e senza parole utili nel titolo).
+DESCRIPTION_WORDS = [
+    ("music", re.compile(r"\b(?:ultimo|nuovo|prossimo)\s+album\b|\balbum\s+in\s+studio\b", re.I)),
+]
 
 
-def _category(title: str, venue: str) -> str:
-    """Categoria di un evento di Firenze: parole del titolo (comuni, poi di Firenze), poi la sede, altrimenti «other»."""
+def _category(title: str, venue: str, description: str = "") -> str:
+    """Categoria di un evento di Firenze: parole del titolo (comuni, poi di Firenze), poi la sede, poi la descrizione, altrimenti «other»."""
     if cat := category_from_title(title):
         return cat
-    for table, text in ((TITLE_WORDS, title), (VENUE_WORDS, venue)):
+    for table, text in ((TITLE_WORDS, title), (VENUE_WORDS, venue), (DESCRIPTION_WORDS, description)):
         for cat, rx in table:
             if rx.search(text):
                 return cat
@@ -162,7 +167,7 @@ class FirenzeAdapter:
             "id": event_id(url),
             "title": title,
             "shortDescription": description,
-            "category": _category(title, venue),  # la descrizione porta troppo rumore (parole di sport in una mostra)
+            "category": _category(title, venue, description),  # la descrizione conta solo per ultima (parole di sport in una mostra)
             "priceType": map_price(description),
             "startTime": int(start.timestamp() * 1000),
             "endTime": int(end.timestamp() * 1000),
