@@ -20,6 +20,7 @@ import json
 import logging
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,70 +28,127 @@ from urllib.parse import urlsplit
 import httpx
 
 import fetch as httpfetch
+from fetch import CONNECT_FAILED
 import logsafe
 import run
 from liveness import LiveChecker
 from meter import BudgetExceeded
-from netcluster import NetGate
+from netcluster import NetGate, Network
 
 log = logging.getLogger("importer")
 HERE = Path(__file__).parent
 VERSION = 1
 LIST_FILE = HERE / "sources" / "mac-mini.txt"
+NET_PREFIX = "net:"
 # Secondi per fonte: dal Mac le fonti sane impiegano 5-45 s (misure del 12/11); oltre 3 minuti la fonte è bloccata, si segna in errore e si passa alla prossima.
 SOURCE_BUDGET = 180
 LIVENESS_FILE = "_liveness.json"
 PENDING_FILE = "_pending.json"  # nello stato del Mac: eventi spariti da ricontrollare nei giorni dopo (non va nell'artifact)
 PENDING_MAX_DAYS = 14
+MAX_CONNECT_FAILS = 6  # connessioni fallite di fila nella stessa subnet prima di non tentare il resto
 MAX_GONE_CHECKS = 150  # richieste di controllo per run: oltre, gli altri URL restano «nel dubbio visibili»
 
 
+def _lines(path: Path) -> list[str]:
+    return [line for raw in path.read_text(encoding="utf-8").splitlines() if (line := raw.split("#", 1)[0].strip())]
+
+
 def read_list(path: Path = LIST_FILE) -> list[str]:
-    """Nomi delle fonti, uno per riga; righe vuote e commenti (#) ignorati; ripetizioni tolte."""
+    """Nomi delle fonti, uno per riga; righe vuote, commenti (#) e righe `net:<subnet>` ignorati; ripetizioni tolte."""
     names: list[str] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        name = line.split("#", 1)[0].strip()
-        if name and name not in names:
+    for name in _lines(path):
+        if not name.startswith(NET_PREFIX) and name not in names:
             names.append(name)
     return names
 
 
+def read_nets(path: Path = LIST_FILE) -> list[str]:
+    """Subnet intere (`net:93.56.55.0/24`, una per riga): tutte le fonti comunali che stanno lì vanno scaricate dal Mac."""
+    nets: list[str] = []
+    for line in _lines(path):
+        if line.startswith(NET_PREFIX) and (net := line[len(NET_PREFIX):].strip()) and net not in nets:
+            nets.append(net)
+    return nets
+
+
+def expand(names: list[str], nets: list[str], sources: dict, network: Network | None = None,
+           only: Callable[[object], bool] | None = None) -> list[str]:
+    """`names` più le fonti comunali (non regionali) il cui host sta in una delle `nets`. Il DNS non è bloccato: si risolve l'host
+    del sito come fa l'importer (`Network.subnet`). Un host che non si risolve non è in nessuna subnet e resta sulla rete.
+    `only`: limita le fonti da risolvere (per esempio quelle della regione in corso)."""
+    out = list(names)
+    if not nets:
+        return out
+    network = network or Network()
+    cand = [(n, a) for n, a in sources.items() if n not in out and not getattr(a, "regional", False) and (only is None or only(a))]
+    network.prefetch(urlsplit(a.base).netloc for _, a in cand)
+    wanted = set(nets)
+    out += sorted(n for n, a in cand if network.subnet(urlsplit(a.base).netloc) in wanted)
+    return out
+
+
+def resolved_list(path: Path = LIST_FILE, sources: dict | None = None, network: Network | None = None,
+                  only: Callable[[object], bool] | None = None) -> list[str]:
+    """Elenco finale del Mac: i nomi dell'elenco più le fonti delle subnet `net:`. Lo usano scarica.py e l'importer, così
+    scaricare e rileggere partono dallo stesso elenco."""
+    return expand(read_list(path), read_nets(path), run.SOURCES if sources is None else sources, network, only)
+
+
 def download(names: list[str], out: Path, client: httpx.Client, now: datetime, horizon_days: int,
-             budget: float | None = None) -> dict[str, dict]:
+             budget: float | None = None, subnet_of: Callable[[str], str | None] | None = None) -> dict[str, dict]:
     """Scrive un file per fonte e restituisce {nome: {"events": n, "error": str|None}}. Un nome sconosciuto o regionale
-    è un errore dell'elenco, non della rete: non si scarica e si segnala."""
+    è un errore dell'elenco, non della rete: non si scarica e si segnala.
+    subnet_of (host → subnet): se un'intera subnet non si connette (MAX_CONNECT_FAILS fallimenti di connessione di fila, nessun
+    successo in mezzo) le sue fonti restanti non si tentano: scrivono un file in errore, come un sito muto. Così un blocco anche
+    del Mac non consuma il tempo del job con centinaia di timeout."""
     out.mkdir(parents=True, exist_ok=True)
     run.METER.attach(client)
     result: dict[str, dict] = {}
+    fails: dict[str, int] = {}  # subnet → fallimenti di connessione consecutivi
     for name in names:
         source = run.SOURCES.get(name)
         if source is None or getattr(source, "regional", False):
             result[name] = {"events": 0, "error": "fonte sconosciuta o regionale: non va nell'elenco del Mac"}
             log.error("%s: %s", name, result[name]["error"])
             continue
+        sub = subnet_of(urlsplit(source.base).netloc) if subnet_of else None
+        if sub and not sub.startswith("host:") and fails.get(sub, 0) >= MAX_CONNECT_FAILS:
+            error = f"subnet {sub} non raggiungibile nemmeno dal Mac ({MAX_CONNECT_FAILS} connessioni fallite di fila): non tentata"
+            _write(out, name, source, now, horizon_days, error, [])
+            result[name] = {"events": 0, "error": error}
+            continue
         run.METER.start(budget)
         events: list[dict] = []
         error = None
         try:
             events = list(source.events(client, now, horizon_days))
+            fails.pop(sub, None)
         except BudgetExceeded as e:
             error = f"saltata: {e}"
         except httpx.HTTPError as e:
             error = logsafe.redact(str(e)) or type(e).__name__
+            if sub and isinstance(e, CONNECT_FAILED):
+                fails[sub] = fails.get(sub, 0) + 1
+            elif sub:
+                fails.pop(sub, None)  # il sito ha risposto (403, errore di lettura): la rete c'è
         except Exception as e:  # un bug o una pagina anomala in una fonte non ferma le altre
             log.exception("%s: errore imprevisto", name)
             error = logsafe.redact(f"{type(e).__name__}: {e}")
         seconds, requests = run.METER.stop()
         log.info("%s: %.1f s, %d richieste, %s", name, seconds, requests,
                  f"errore ({error[:120]})" if error else f"ok, {len(events)} eventi grezzi")
-        doc = {"version": VERSION, "source": name, "host": urlsplit(source.base).netloc,
-               "fetchedAt": now.isoformat(), "horizonDays": horizon_days, "ok": error is None,
-               "error": error, "events": [] if error else events}
-        tmp = out / f"{name}.json.tmp"
-        tmp.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        tmp.replace(out / f"{name}.json")
-        result[name] = {"events": len(doc["events"]), "error": error}
+        _write(out, name, source, now, horizon_days, error, events)
+        result[name] = {"events": 0 if error else len(events), "error": error}
     return result
+
+
+def _write(out: Path, name: str, source, now: datetime, horizon_days: int, error: str | None, events: list[dict]) -> None:
+    doc = {"version": VERSION, "source": name, "host": urlsplit(source.base).netloc,
+           "fetchedAt": now.isoformat(), "horizonDays": horizon_days, "ok": error is None,
+           "error": error, "events": [] if error else events}
+    tmp = out / f"{name}.json.tmp"
+    tmp.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(out / f"{name}.json")
 
 
 def _read_ok(path: Path) -> dict | None:
@@ -226,14 +284,17 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     httpfetch.DEFAULT_GATE = NetGate(ip_interval=run.IP_INTERVAL, subnet_concurrency=run.SUBNET_CONCURRENCY)
     logsafe.setup()
-    names = read_list(args.list)
+    network = httpfetch.DEFAULT_GATE.net
+    names = resolved_list(args.list, network=network)
     if not names:
         log.error("Elenco vuoto: %s", args.list)
         return 1
+    log.info("Elenco del Mac: %d fonti (%d da subnet intere: %s)", len(names), len(names) - len(read_list(args.list)),
+             ", ".join(read_nets(args.list)) or "nessuna")
     now = datetime.now(timezone.utc)
     timeout = httpx.Timeout(30, connect=run.CONNECT_TIMEOUT)
     with httpx.Client(headers={"User-Agent": run.USER_AGENT}, timeout=timeout, follow_redirects=True) as client:
-        result = download(names, args.out, client, now, args.horizon_days, args.source_budget or None)
+        result = download(names, args.out, client, now, args.horizon_days, args.source_budget or None, network.subnet)
         if args.state:
             try:
                 check_gone(args.out, args.state, names, client, now)

@@ -3,7 +3,7 @@
 Il Mac è un dato non fidato: ha solo prodotto un file. Qui si controlla tutto come se arrivasse dalla rete:
 - file presente, versione e nome della fonte coerenti, scaricato con successo e meno di 36 ore fa; altrimenti la fonte è in
   errore (come un sito irraggiungibile: nessun evento nascosto e nessun host parcheggiato);
-- ogni evento è ricostruito con i soli campi attesi e controllato (tipi, lunghezze, categorie ammesse dalle regole di
+- ogni evento è ricostruito con i soli campi attesi (compreso `_excluded`, il motivo di esclusione dell'adapter) e controllato (tipi, lunghezze, categorie ammesse dalle regole di
   Firestore, https, coordinate); `source` è sempre «scraper»;
 - `sourceUrl` deve stare sull'host del sito o della pagina eventi della fonte assegnata, e `id` deve essere event_id(sourceUrl);
 - al massimo MAX_EVENTS eventi per fonte (i più vicini nel tempo), nella finestra di import.
@@ -87,10 +87,15 @@ def clean_event(raw, hosts: set[str]) -> dict | None:
           "startTime": start, "endTime": end, "lat": lat, "lng": lng, "sourceUrl": url, "source": "scraper",
           "shortDescription": _str(raw.get("shortDescription"), LIMITS["shortDescription"]),
           "venueName": _str(raw.get("venueName"), LIMITS["venueName"]), "address": _str(raw.get("address"), LIMITS["address"]),
-          "imageUrl": _https(raw.get("imageUrl")), "imageMiniUrl": _https(raw.get("imageMiniUrl")),
-          "imagePreviewUrl": _https(raw.get("imagePreviewUrl")), "ticketUrl": _https(raw.get("ticketUrl")),
+          "imageUrl": _https(raw.get("imageUrl")), "ticketUrl": _https(raw.get("ticketUrl")),
           "tags": [t for t in tags if t in TAGS] if isinstance(tags, list) else [],
           "approxLocation": raw.get("approxLocation") is True, "_geocode": geocode}
+    excluded = _str(raw.get("_excluded"), 100)  # motivo di esclusione deciso dall'adapter (es. pagina riassuntiva): lo applica run.collect
+    if excluded:
+        ev["_excluded"] = excluded
+    for k in ("imageMiniUrl", "imagePreviewUrl"):  # solo se l'adapter li produce: aggiungerli vuoti cambierebbe il contentHash (riscrittura)
+        if k in raw:
+            ev[k] = _https(raw[k])
     place = raw.get("_place")
     if isinstance(place, dict):
         ev["_place"] = {k: _str(place.get(k), 100) or "" for k in PLACE_KEYS}
