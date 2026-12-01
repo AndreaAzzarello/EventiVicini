@@ -123,6 +123,11 @@ def zero_reason(health: dict | None, slug: str, today: date) -> str:
     return "mai avuto eventi, o nessun dato su ieri"
 
 
+def fonti(n: int) -> str:
+    """«1 fonte», «5 fonti»: per i messaggi in cui il numero può essere uno."""
+    return f"{n} fonte" if n == 1 else f"{n} fonti"
+
+
 REREAD_WAIT = 60  # attesa prima della rilettura di una regione a zero eventi
 LATE_WAIT = 600  # secondi, dall'ultimo fallimento di connessione, prima del giro finale (si attende solo il residuo)
 LATE_MAX = 40  # fonti al massimo nel giro finale
@@ -244,8 +249,8 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
                 down_nets[sub] = (group, canaries)
                 for n in group:
                     pre[n] = tried[n]._replace(kind="cluster") if n in tried else Got([], why, 0.0, 0, "cluster")
-                log.warning("Rete: %d fonti in %s non tentate (%d sentinelle su %d senza risposta, giù dal %s)",
-                            len(group) - len(canaries), sub, len(canaries), len(canaries), f"{date.fromisoformat(since):%d/%m}")
+                log.warning("Rete: %s in %s non tentate (%d sentinelle su %d senza risposta, giù dal %s)",
+                            fonti(len(group) - len(canaries)), sub, len(canaries), len(canaries), f"{date.fromisoformat(since):%d/%m}")
             else:
                 for n in canaries:
                     pre[n] = tried[n]
@@ -340,8 +345,8 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
         first = {n: stats[n]["error"] for n in cand + sentinels}
         stamps = [fail_at[n] for n in cand + sentinels if n in fail_at]
         wait = max(0.0, late_wait - (time.monotonic() - max(stamps, default=time.monotonic())))
-        log.warning("%d fonti senza connessione e %d subnet giù (%d fonti): giro finale tra %d s (al massimo %d s di lavoro)",
-                    len(cand), len(nets), sum(len(g) for g, _ in nets.values()), wait, LATE_BUDGET)
+        log.warning("%s senza connessione e %d subnet giù (%s): giro finale tra %d s (al massimo %d s di lavoro)",
+                    fonti(len(cand)), len(nets), fonti(sum(len(g) for g, _ in nets.values())), wait, LATE_BUDGET)
         time.sleep(wait)
         gate = httpfetch.DEFAULT_GATE
         sub: Callable[[str], str | None] = (lambda n: gate.net.subnet(host_of(n))) if gate is not None else (lambda n: None)
@@ -384,20 +389,20 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
                 stats[n] |= {"late": "fallito" if stats[n]["error"] else "ok", "first_error": first[n]}
             else:
                 stats[n]["late"] = "non tentata"
-        log.info("Giro finale: %d fonti recuperate su %d tentate (%d non tentate); subnet riprese: %s",
-                 sum(1 for n in tried if not stats[n]["error"]), len(tried), len(pending + sentinels) - len(tried),
+        log.info("Giro finale: %s recuperate su %d tentate (%d non tentate); subnet riprese: %s",
+                 fonti(sum(1 for n in tried if not stats[n]["error"])), len(tried), len(pending + sentinels) - len(tried),
                  ", ".join(sorted(set(nets) - down)) or "nessuna")
 
     process(names)
     failed = [n for n in names if stats[n]["error"] and not any(stats[n].get(k) for k in ("parked", "cluster", "connect", "budget"))]
     if failed and retry_wait is not None:
-        log.warning("%d fonti non raggiungibili: riprovo tra %d s", len(failed), retry_wait)
+        log.warning("%s non raggiungibili: riprovo tra %d s", fonti(len(failed)), retry_wait)
         time.sleep(retry_wait)
         first = {n: stats[n]["error"] for n in failed}
         process(failed, probe=False)
         for n in failed:
             stats[n] |= {"retry": "fallito" if stats[n]["error"] else "ok", "first_error": first[n]}
-        log.info("Secondo tentativo: %d fonti recuperate su %d", sum(1 for n in failed if not stats[n]["error"]), len(failed))
+        log.info("Secondo tentativo: %s recuperate su %d", fonti(sum(1 for n in failed if not stats[n]["error"])), len(failed))
     if late_wait is not None and unreachable_state is not None:
         retry_late(names)
     if health is not None:
@@ -985,7 +990,7 @@ def summary(stats: dict[str, dict], sources: dict) -> str:
         retried = " (anche al secondo tentativo)" if st.get("retry") == "fallito" else " (anche al giro finale)" if st.get("late") == "fallito" else ""
         done = "riuscita al secondo tentativo" if st.get("retry") == "ok" else "riuscita al giro finale" if st.get("late") == "ok" else ""
         lines.append(f"| {sources[name].city} | {st['events']} | {st['skipped']} | {(st['error'] or '') + retried}{done} |")
-    zero = [sources[n].city for n, st in sorted(stats.items()) if st["events"] == 0]
+    zero = [sources[n].city for n, st in sorted(stats.items()) if st["events"] == 0 and not getattr(sources[n], "regional", False)]  # le fonti regionali (Ticketmaster...) non sono comuni
     errors = [sources[n].city for n, st in sorted(stats.items()) if st["error"]]
     slow = sorted(((st.get("seconds", 0), n) for n, st in stats.items()), reverse=True)[:10]
     if slow and slow[0][0]:

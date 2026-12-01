@@ -181,6 +181,11 @@ def test_oltre_il_5_per_cento_avvisa():
     assert SKIPPED_SHARE == 0.05
 
 
+def test_una_sola_fonte_al_singolare():
+    lines, warnings = skipped_report([stat(10, [skip("Solo", 1)])])  # 10%: oltre la soglia
+    assert warnings and "1 fonte su 10 (10%) non ha risposto" in warnings[0]
+
+
 def test_un_comune_grande_avvisa_anche_se_sono_poche():
     lines, warnings = skipped_report([stat(1000, [skip("Modena", 82), skip("Piccolo", 3)])])
     assert len(warnings) == 1 and "Modena (82)" in warnings[0] and "Piccolo" not in warnings[0]

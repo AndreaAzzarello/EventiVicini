@@ -165,3 +165,14 @@ def test_riepilogo_e_recuperate_includono_il_giro_finale(monkeypatch, clock):
     assert "riuscita al giro finale" in run.summary(stats, run.SOURCES)
     stats["meolo"].update(error="x", late="fallito")
     assert "(anche al giro finale)" in run.summary(stats, run.SOURCES)
+
+
+def test_riepilogo_fonti_regionali_fuori_dai_comuni_a_zero_e_singolare(capsys):
+    reg = Giu("ticketmaster", fail_times=0)
+    reg.regional = True
+    reg.city = "Ticketmaster"
+    sources = {"ticketmaster": reg, "meolo": Giu("meolo")}
+    stats = {n: {"events": 0, "skipped": 0, "error": None} for n in sources}
+    text = run.summary(stats, sources)
+    assert "Comuni a zero (1): Meolo" in text and "Ticketmaster" not in text.split("Comuni a zero")[1].splitlines()[0]
+    assert [run.fonti(n) for n in (0, 1, 2)] == ["0 fonti", "1 fonte", "2 fonti"]
