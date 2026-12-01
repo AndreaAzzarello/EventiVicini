@@ -20,6 +20,7 @@ import json
 import logging
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -31,12 +32,13 @@ import logsafe
 import run
 from liveness import LiveChecker
 from meter import BudgetExceeded
-from netcluster import NetGate
+from netcluster import NetGate, Network
 
 log = logging.getLogger("importer")
 HERE = Path(__file__).parent
 VERSION = 1
 LIST_FILE = HERE / "sources" / "mac-mini.txt"
+NET_PREFIX = "net:"
 # Secondi per fonte: dal Mac le fonti sane impiegano 5-45 s (misure del 12/11); oltre 3 minuti la fonte è bloccata, si segna in errore e si passa alla prossima.
 SOURCE_BUDGET = 180
 LIVENESS_FILE = "_liveness.json"
@@ -45,14 +47,49 @@ PENDING_MAX_DAYS = 14
 MAX_GONE_CHECKS = 150  # richieste di controllo per run: oltre, gli altri URL restano «nel dubbio visibili»
 
 
+def _lines(path: Path) -> list[str]:
+    return [line for raw in path.read_text(encoding="utf-8").splitlines() if (line := raw.split("#", 1)[0].strip())]
+
+
 def read_list(path: Path = LIST_FILE) -> list[str]:
-    """Nomi delle fonti, uno per riga; righe vuote e commenti (#) ignorati; ripetizioni tolte."""
+    """Nomi delle fonti, uno per riga; righe vuote, commenti (#) e righe `net:<subnet>` ignorati; ripetizioni tolte."""
     names: list[str] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        name = line.split("#", 1)[0].strip()
-        if name and name not in names:
+    for name in _lines(path):
+        if not name.startswith(NET_PREFIX) and name not in names:
             names.append(name)
     return names
+
+
+def read_nets(path: Path = LIST_FILE) -> list[str]:
+    """Subnet intere (`net:93.56.55.0/24`, una per riga): tutte le fonti comunali che stanno lì vanno scaricate dal Mac."""
+    nets: list[str] = []
+    for line in _lines(path):
+        if line.startswith(NET_PREFIX) and (net := line[len(NET_PREFIX):].strip()) and net not in nets:
+            nets.append(net)
+    return nets
+
+
+def expand(names: list[str], nets: list[str], sources: dict, network: Network | None = None,
+           only: Callable[[object], bool] | None = None) -> list[str]:
+    """`names` più le fonti comunali (non regionali) il cui host sta in una delle `nets`. Il DNS non è bloccato: si risolve l'host
+    del sito come fa l'importer (`Network.subnet`). Un host che non si risolve non è in nessuna subnet e resta sulla rete.
+    `only`: limita le fonti da risolvere (per esempio quelle della regione in corso)."""
+    out = list(names)
+    if not nets:
+        return out
+    network = network or Network()
+    cand = [(n, a) for n, a in sources.items() if n not in out and not getattr(a, "regional", False) and (only is None or only(a))]
+    network.prefetch(urlsplit(a.base).netloc for _, a in cand)
+    wanted = set(nets)
+    out += sorted(n for n, a in cand if network.subnet(urlsplit(a.base).netloc) in wanted)
+    return out
+
+
+def resolved_list(path: Path = LIST_FILE, sources: dict | None = None, network: Network | None = None,
+                  only: Callable[[object], bool] | None = None) -> list[str]:
+    """Elenco finale del Mac: i nomi dell'elenco più le fonti delle subnet `net:`. Lo usano scarica.py e l'importer, così
+    scaricare e rileggere partono dallo stesso elenco."""
+    return expand(read_list(path), read_nets(path), run.SOURCES if sources is None else sources, network, only)
 
 
 def download(names: list[str], out: Path, client: httpx.Client, now: datetime, horizon_days: int,
