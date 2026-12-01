@@ -218,3 +218,47 @@ def test_candidati_ordinati_dal_piu_vicino(tmp_path):
                                                {"sourceUrl": "https://a/vicino", "endTime": now_ms + 86_400_000}]})
     _write(out, "a", _doc([]))
     assert scarica.gone_candidates(state, out, ["a"], now_ms)[0] == ["https://a/vicino", "https://a/lontano"]
+
+
+def src_host(host, events=None, exc=None):
+    s = src(events, exc)
+    s.base = f"https://{host}"
+    return s
+
+
+def test_subnet_che_non_si_connette_nemmeno_dal_mac_non_si_tenta_oltre_la_soglia(monkeypatch, tmp_path):
+    n = scarica.MAX_CONNECT_FAILS
+    tentate = []
+
+    def giu(client, now, horizon):
+        tentate.append(1)
+        raise httpx.ConnectTimeout("timeout")
+        yield
+    morte = {f"m{i}": src_host(f"m{i}.it") for i in range(n + 3)}
+    for s in morte.values():
+        s.events = giu
+    altra = src_host("ok.it", [{"id": "e"}])
+    monkeypatch.setattr(run, "SOURCES", morte | {"ok": altra})
+    sub = lambda host: "10.0.0.0/24" if host.startswith("m") else "10.0.1.0/24"  # noqa: E731
+    res = scarica.download(list(morte) + ["ok"], tmp_path, client(), NOW, 60, subnet_of=sub)
+    assert len(tentate) == n  # le altre 3 non si tentano
+    assert all("non tentata" in res[f"m{i}"]["error"] for i in range(n, n + 3)) and res["ok"]["error"] is None
+    skipped = json.loads((tmp_path / f"m{n}.json").read_text(encoding="utf-8"))
+    assert skipped["ok"] is False and skipped["events"] == []  # file in errore: la fonte è «muta», nessun evento nascosto
+
+
+def test_un_successo_azzera_la_serie_e_un_errore_di_lettura_non_conta(monkeypatch, tmp_path):
+    n = scarica.MAX_CONNECT_FAILS
+    fonti = {}
+    for i in range(n - 1):
+        fonti[f"a{i}"] = src_host(f"a{i}.it", exc=httpx.ConnectTimeout("t"))
+    fonti["ok"] = src_host("ok.it", [{"id": "e"}])
+    for i in range(n):
+        fonti[f"b{i}"] = src_host(f"b{i}.it", exc=httpx.ConnectTimeout("t"))
+    monkeypatch.setattr(run, "SOURCES", fonti)
+    res = scarica.download(list(fonti), tmp_path, client(), NOW, 60, subnet_of=lambda h: "10.0.0.0/24")
+    assert all("non tentata" not in (r["error"] or "") for r in res.values())  # n-1 + successo + n: mai 6 di fila prima del successo
+    letture = {f"c{i}": src_host(f"c{i}.it", exc=httpx.ReadTimeout("t")) for i in range(n + 2)}
+    monkeypatch.setattr(run, "SOURCES", letture)
+    res = scarica.download(list(letture), tmp_path, client(), NOW, 60, subnet_of=lambda h: "10.0.0.0/24")
+    assert all("non tentata" not in r["error"] for r in res.values())  # il sito risponde: la subnet non è giù
