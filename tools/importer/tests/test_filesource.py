@@ -177,3 +177,34 @@ def test_clean_event_tiene_imageMiniUrl_e_imagePreviewUrl_solo_se_https_e_non_tr
     for bad in ("http://x.example/m.jpg", "javascript:alert(1)", "https://x.example/" + "a" * 2000):
         out = clean_event(ev(0) | {"imageMiniUrl": bad, "imagePreviewUrl": bad}, HOSTS)
         assert out["imageMiniUrl"] == "" and out["imagePreviewUrl"] == ""
+
+
+def test_excluded_dell_adapter_attraversa_il_file_e_resta_leggibile():
+    """Il motivo di esclusione (pagina riassuntiva) non si perde passando dal Mac: lo applica run.collect."""
+    assert clean_event(ev(0) | {"_excluded": "pagina riassuntiva"}, HOSTS)["_excluded"] == "pagina riassuntiva"
+    assert "_excluded" not in clean_event(ev(0), HOSTS) and "_excluded" not in clean_event(ev(0) | {"_excluded": ""}, HOSTS)
+    assert "_excluded" not in clean_event(ev(0) | {"_excluded": 5}, HOSTS)
+    assert len(clean_event(ev(0) | {"_excluded": "x" * 500}, HOSTS)["_excluded"]) == 100
+
+
+def test_parita_file_e_rete_wordpress_dci_e_design_comuni():
+    """Un evento che fa il giro Mac (json + clean_event) è identico a quello letto dalla rete: stessi campi, quindi stesso
+    contentHash e nessuna riscrittura su Firestore passando dal runner al Mac."""
+    import test_wordpress
+    from adapters.design_comuni_html import DesignComuniHtmlAdapter
+    from mapping import ROME, content_hash
+
+    wp, _ = test_wordpress.run("copparo")
+    assert wp
+    hosts = {"www.comune.copparo.fe.it"}
+    dci = DesignComuniHtmlAdapter("x", "https://x.it", "X", "BO", "Emilia-Romagna")
+    cards = "".join(f'<a href="/eventi/altro-{i}">Evento {i}</a>' for i in range(8))
+    page = f"<html><body><main><h1>Eventi autunno</h1><p>Dal 5 novembre al 20 dicembre 2026</p>{cards}</main></body></html>"
+    riepilogo = dci.event_from_page(page, "https://x.it/eventi/programma-autunno", datetime(2026, 11, 1, tzinfo=ROME), 90)
+    assert riepilogo["_excluded"]
+    for original, h in [(e, hosts) for e in wp] + [(riepilogo, {"x.it"})]:
+        back = clean_event(json.loads(json.dumps(original, ensure_ascii=False)), h)
+        assert back is not None
+        original = {k: v for k, v in original.items() if not (k == "_place" and not v)}
+        assert back == original
+        assert content_hash(back) == content_hash(original)
