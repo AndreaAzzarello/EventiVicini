@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import { onMount, untrack } from 'svelte';
+	import { BUBBLE_CLUSTER, BUBBLE_COMUNE, BUBBLE_RING_ABOVE, bubbleSize, bubbleZ } from '$lib/bubbleSize';
 	import { clusterPoints } from '$lib/cluster';
 	import { fmtNum } from '$lib/format';
 	import type { ChosenPlace } from '$lib/geo';
@@ -69,8 +70,14 @@
 		const b = document.createElement('span');
 		b.className = 'it-bubble';
 		b.textContent = fmtNum(n);
+		if (size > BUBBLE_RING_ABOVE) b.classList.add('big');
 		const marker = lib
-			.marker(at, { icon: lib.divIcon({ className: 'ev-marker-wrap', html: b, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }), title: label })
+			.marker(at, {
+				icon: lib.divIcon({ className: 'ev-marker-wrap', html: b, iconSize: [size, size], iconAnchor: [size / 2, size / 2] }),
+				title: label,
+				// le piccole sopra le grandi: il numero di una bolla non viene mai coperto da una vicina più grande
+				zIndexOffset: bubbleZ(size)
+			})
 			.on('click', onclick)
 			.addTo(layer);
 		const node = marker.getElement();
@@ -94,8 +101,7 @@
 				if (!n || !r.comuni.length) continue;
 				const lat = r.comuni.reduce((s, c) => s + c.lat, 0) / r.comuni.length;
 				const lng = r.comuni.reduce((s, c) => s + c.lng, 0) / r.comuni.length;
-				const size = Math.round(Math.min(88, 48 + Math.sqrt(n) * 1.2));
-				addBubble(lib, [lat, lng], n, size, `${r.name}, ${count(n)}: mostra i comuni`, () => go(r));
+				addBubble(lib, [lat, lng], n, bubbleSize(n), `${r.name}, ${count(n)}: mostra i comuni`, () => go(r));
 			}
 			return;
 		}
@@ -105,12 +111,12 @@
 		for (const c of clusterPoints(withEvents, (p) => m.project([p.lat, p.lng], zoom), CELL)) {
 			if (c.items.length === 1) {
 				const co = c.items[0];
-				addBubble(lib, [co.lat, co.lng], co.events, 48, `${co.name}, ${count(co.events)}: vedi gli eventi`, () => onpick(comunePlace(co, reg)));
+				addBubble(lib, [co.lat, co.lng], co.events, BUBBLE_COMUNE, `${co.name}, ${count(co.events)}: vedi gli eventi`, () => onpick(comunePlace(co, reg)));
 				continue;
 			}
 			const total = c.items.reduce((s, i) => s + i.events, 0);
 			const bounds = lib.latLngBounds(c.items.map((i): [number, number] => [i.lat, i.lng]));
-			addBubble(lib, [c.lat, c.lng], total, 56, `${c.items.length} comuni, ${count(total)}: avvicina la mappa`, () =>
+			addBubble(lib, [c.lat, c.lng], total, BUBBLE_CLUSTER, `${c.items.length} comuni, ${count(total)}: avvicina la mappa`, () =>
 				m.fitBounds(bounds, { padding: [48, 48], maxZoom: 14 })
 			);
 		}
@@ -221,6 +227,9 @@
 		font-variant-numeric: tabular-nums;
 		box-shadow: var(--shadow-card);
 	}
+	/* Bolle grandi (regioni con molti eventi): anello più spesso, per restare leggibile sul disco ampio */
+	.wrap :global(.it-bubble.big) {
+		border-width: calc(var(--space-1) * 0.75);	}
 	.wrap :global(.ev-marker-wrap:hover .it-bubble) {
 		box-shadow: var(--shadow-lift);
 	}
