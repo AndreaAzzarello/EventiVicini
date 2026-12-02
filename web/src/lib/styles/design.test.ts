@@ -372,6 +372,39 @@ describe.each([
 		expect(r).toBeLessThan(1.5);
 	});
 
+	// Scheda sovrapposta: --surface-raised, un gradino sopra card e sfondo
+	it('scheda sovrapposta (--surface-raised): testo, muted, accento e accento scuro ≥ 4.5, bordo marcato ≥ 3', () => {
+		for (const fg of ['text', 'muted', 'accent', 'accent-hover']) expect(ratio(c(fg), c('surface-raised')), `${fg} su surface-raised`).toBeGreaterThanOrEqual(4.5);
+		expect(ratio(c('border-strong'), c('surface-raised')), 'border-strong su surface-raised').toBeGreaterThanOrEqual(3);
+	});
+
+	it('gradini di superficie: sfondo → card → scheda si distinguono (≥ 1.05) senza diventare un altro colore (< 1.5)', () => {
+		for (const [a, b] of [['bg', 'surface'], ['surface', 'surface-raised'], ['bg', 'surface-raised']]) {
+			const r = ratio(c(a), c(b));
+			expect(r, `${a} / ${b}`).toBeGreaterThanOrEqual(1.05);
+			expect(r, `${a} / ${b}`).toBeLessThan(1.5);
+		}
+	});
+
+	it.each(['music', 'food', 'sport', 'culture', 'kids', 'market', 'other'])('pin %s: icona (--ink-on-pin) sul pieno ≥ 4.5; pieno su sfondo, card, scheda e tile scure/chiare ≥ 3', (cat) => {
+		expect(ratio(c('ink-on-pin'), c(`cat-${cat}`)), `ink-on-pin su cat-${cat}`).toBeGreaterThanOrEqual(4.5);
+		for (const bg of ['bg', 'surface', 'surface-raised', 'surface-2']) expect(ratio(c(`cat-${cat}`), c(bg)), `cat-${cat} su ${bg}`).toBeGreaterThanOrEqual(3);
+	});
+
+	it('cluster e bolle: numero (--text) su --surface ≥ 4.5, anello d’accento su --surface e --bg ≥ 3', () => {
+		expect(ratio(c('text'), c('surface'))).toBeGreaterThanOrEqual(4.5);
+		for (const bg of ['surface', 'bg']) expect(ratio(c('accent'), c(bg)), `accent su ${bg}`).toBeGreaterThanOrEqual(3);
+	});
+
+	it('categorie distinguibili anche per tinta: almeno 20° tra una e l’altra («altro» è grigio, escluso) e dal terracotta', () => {
+		const cats = ['music', 'food', 'sport', 'culture', 'kids', 'market'].map((x) => [x, hue(c(`cat-${x}`))] as const);
+		const gap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+		for (let i = 0; i < cats.length; i++) {
+			expect(gap(cats[i][1], hue(c('accent'))), `${cats[i][0]} / accento`).toBeGreaterThanOrEqual(20);
+			for (let j = i + 1; j < cats.length; j++) expect(gap(cats[i][1], cats[j][1]), `${cats[i][0]} / ${cats[j][0]}`).toBeGreaterThanOrEqual(20);
+		}
+	});
+
 	it('accento, testo e muted leggibili anche sulla carta calda e sulla notte calda (bg)', () => {
 		for (const fg of ['text', 'muted', 'accent', 'accent-hover']) expect(ratio(c(fg), c('bg')), `${fg} su bg`).toBeGreaterThanOrEqual(4.5);
 	});

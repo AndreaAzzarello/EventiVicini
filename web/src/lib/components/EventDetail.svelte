@@ -47,6 +47,8 @@
 	const fromOpenData = $derived(source.href === 'https://opendatahub.com/');
 	const vendor = $derived(e.ticketUrl ? ticketVendor(e.ticketUrl) : null);
 	const offSale = $derived(ticketsOffSale(e));
+	// Biglietti acquistabili: nella scheda sovrapposta sono l'azione principale; senza, lo è «Aggiungi al calendario».
+	const hasTicket = $derived(!!e.ticketUrl && !offSale);
 	const img = $derived(e.imageUrl ? imageSources(e.imageUrl, 'hero') : null);
 	let heroBroken = $state(false);
 	// Nella scheda sovrapposta l'evento cambia senza smontare il componente.
@@ -86,6 +88,31 @@
 		}
 	}
 </script>
+
+{#snippet fonteBody()}
+	{#if source.href}<a href={source.href} target="_blank" rel={sourceRel}>{source.text}</a>{:else}{source.text}{/if}{#if source.note}{` · ${source.note}`}{/if}{#if source.license}
+		· dati <a href={source.license.href} target="_blank" rel="license noopener noreferrer">{source.license.text}</a>{/if}
+{/snippet}
+
+<!-- Azioni. Nella pagina stanno dopo «In breve»; nella scheda sovrapposta il blocco è l'ultimo del DOM e resta fisso in fondo al pannello:
+     ordine di lettura e di tabulazione coincidono con quello a schermo. -->
+{#snippet actions()}
+	<div class="actions" class:has-ticket={hasTicket}>
+		{#if e.ticketUrl && offSale}
+			<p class="wide off-sale"><Ticket size={20} aria-hidden="true" /> Biglietti non in vendita</p>
+		{:else if e.ticketUrl}
+			<a class="btn btn-primary wide" href={e.ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
+				<Ticket size={20} aria-hidden="true" /> {ticketLabel(e.ticketUrl)}
+			</a>
+		{/if}
+		<button class="btn cal" class:btn-primary={panel && !hasTicket} onclick={downloadIcs}><Calendar size={20} aria-hidden="true" /> Aggiungi al calendario</button>
+		<a class="btn" href={mapsUrl} target="_blank" rel="noopener noreferrer">
+			<Navigation size={20} aria-hidden="true" /> {e.approxLocation && e.city ? `Indicazioni per ${e.city}` : 'Indicazioni'}
+		</a>
+		<button class="btn" onclick={share}><Share2 size={20} aria-hidden="true" /> Condividi</button>
+		<FavoriteButton id={e.id} title={e.title} label />
+	</div>
+{/snippet}
 
 <div class="detail" class:panel data-cat={e.category}>
 	{#if ended}
@@ -134,7 +161,7 @@
 					{:else}{e.address}{/if}
 					{#if e.locality && e.locality !== e.city}<br />{e.locality}, {e.city}{/if}
 					{#if away}<span class="away">{away}</span>{/if}
-					{#if e.citySlug}<br /><a href={cityPath(e.citySlug)}>Altri eventi a {e.city}</a>{/if}
+					{#if e.citySlug}{#if !panel}<br />{/if}<a class:more={panel} href={cityPath(e.citySlug)}>Altri eventi a {e.city}</a>{/if}
 				</dd>
 			</div>
 			<div>
@@ -147,29 +174,16 @@
 					<dd>Adatto ai bambini</dd>
 				</div>
 			{/if}
-			<div>
-				<dt><Link2 size={20} aria-hidden="true" /> Fonte</dt>
-				<dd>{#if source.href}<a href={source.href} target="_blank" rel={sourceRel}>{source.text}</a>{:else}{source.text}{/if}{#if source.note}{` · ${source.note}`}{/if}{#if source.license}
-						· dati <a href={source.license.href} target="_blank" rel="license noopener noreferrer">{source.license.text}</a>{/if}</dd>
-			</div>
+			{#if !panel}
+				<div>
+					<dt><Link2 size={20} aria-hidden="true" /> Fonte</dt>
+					<dd>{@render fonteBody()}</dd>
+				</div>
+			{/if}
 		</dl>
 	</section>
 
-	<div class="actions">
-		{#if e.ticketUrl && offSale}
-			<p class="wide off-sale"><Ticket size={20} aria-hidden="true" /> Biglietti non in vendita</p>
-		{:else if e.ticketUrl}
-			<a class="btn btn-primary wide" href={e.ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
-				<Ticket size={20} aria-hidden="true" /> {ticketLabel(e.ticketUrl)}
-			</a>
-		{/if}
-		<button class="btn" onclick={downloadIcs}><Calendar size={20} aria-hidden="true" /> Aggiungi al calendario</button>
-		<a class="btn" href={mapsUrl} target="_blank" rel="noopener noreferrer">
-			<Navigation size={20} aria-hidden="true" /> {e.approxLocation && e.city ? `Indicazioni per ${e.city}` : 'Indicazioni'}
-		</a>
-		<button class="btn" onclick={share}><Share2 size={20} aria-hidden="true" /> Condividi</button>
-		<FavoriteButton id={e.id} title={e.title} label />
-	</div>
+	{#if !panel}{@render actions()}{/if}
 
 	{#if e.shortDescription}
 		<p class="desc">{e.shortDescription}</p>
@@ -192,10 +206,15 @@
 		{#if vendor && !offSale}I biglietti li vende {vendor}: il pulsante apre il suo sito, dove valgono le sue condizioni.{/if}
 	</p>
 
+	{#if panel}<p class="fonte muted">Fonte: {@render fonteBody()}</p>{/if}
+
 	<div class="report-row">
 		<ReportDialog eventId={e.id} title={e.title} {contact} />
-		<a class="btn btn-sm" href="/proponi?da=social"><Plus size={16} aria-hidden="true" /> Segnala un evento trovato sui social</a>
+		<!-- Il modulo per eventi trovati sui social non riguarda questo evento: resta nella pagina intera -->
+		{#if !panel}<a class="btn btn-sm" href="/proponi?da=social"><Plus size={16} aria-hidden="true" /> Segnala un evento trovato sui social</a>{/if}
 	</div>
+
+	{#if panel}{@render actions()}{/if}
 </div>
 
 <style>
@@ -213,9 +232,12 @@
 		view-transition-name: ev-media;
 	}
 	/* Nella scheda sovrapposta il riquadro non fa da arrivo di nessuna transizione (il nome è già della card) */
+	/* Foto bassa e con altezza massima in rapporto allo schermo: titolo, fatti e azioni restano in vista senza scorrere (a 800 px di altezza). */
 	.panel .hero {
 		view-transition-name: none;
-		aspect-ratio: 16 / 9;
+		aspect-ratio: 7 / 2;
+		max-height: 20dvh;
+		margin: var(--space-1) 0 var(--space-2);
 	}
 	.panel .title {
 		margin-top: 0;
@@ -223,6 +245,118 @@
 	}
 	.panel .when {
 		font-size: var(--text-md);
+	}
+	/* Scheda sovrapposta (EventPanel): la larghezza utile è quella del pannello, non dello schermo, quindi si ragiona a container query. */
+	.detail.panel {
+		container-type: inline-size;
+		display: flex;
+		flex-direction: column;
+		min-height: 100%;
+	}
+	/* In breve: niente card dentro la scheda; resta il filo di categoria. Etichetta con icona, valore allineato sotto l'etichetta. */
+	.panel .brief {
+		margin: var(--space-2) 0 var(--space-3);
+		padding: 0 0 0 var(--space-3);
+		border: 0;
+		border-left: var(--space-1) solid var(--ink);
+		border-radius: 0;
+		background: none;
+		box-shadow: none;
+	}
+	.panel .brief dl {
+		grid-template-columns: 1fr;
+		gap: var(--space-3);
+	}
+	.panel .brief dd {
+		padding-left: var(--space-4);
+	}
+	.panel .more {
+		display: block;
+		width: fit-content;
+		margin-top: var(--space-1);
+	}
+	.panel .desc {
+		font-size: var(--text-md);
+	}
+	.panel .source {
+		margin-top: var(--space-2);
+	}
+	.fonte {
+		margin: var(--space-1) 0 0;
+		font-size: var(--text-sm);
+		overflow-wrap: anywhere;
+	}
+	/* «Segnala questo evento»: link discreto in fondo al contenuto, bersaglio comunque ≥ 44 px */
+	.panel .report-row {
+		margin: var(--space-2) 0 var(--space-3);
+	}
+	.panel .report-row :global(.report) {
+		min-height: var(--control);
+		padding-left: 0;
+		border-color: transparent;
+		background: none;
+		color: var(--muted);
+		text-decoration: underline;
+	}
+	.panel .report-row :global(.report:hover) {
+		color: var(--text);
+		background: none;
+	}
+	/* Barra azioni: ultima nel DOM e fissa in fondo al pannello; il contenuto scorre sopra. Margini negativi = padding di .body in EventPanel. */
+	.panel .actions {
+		position: sticky;
+		bottom: 0;
+		margin: auto calc(-1 * var(--space-4)) 0;
+		padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
+		background: var(--surface-raised);
+		border-top: 1px solid var(--border);
+		grid-template-columns: repeat(3, 1fr);
+	}
+	.panel .actions .cal,
+	.panel .actions .wide {
+		grid-column: 1 / -1;
+	}
+	.panel .actions .off-sale {
+		min-height: auto;
+		padding-bottom: var(--space-1);
+	}
+	/* Secondarie: icona sopra, testo sotto, mai oltre due righe */
+	.panel .actions :global(.btn:not(.wide):not(.cal)),
+	.panel .actions :global(.fav) {
+		flex-direction: column;
+		grid-auto-flow: row;
+		gap: var(--space-1);
+		padding: var(--space-2) var(--space-1);
+		font-size: var(--text-sm);
+		line-height: var(--lh-tight);
+		text-align: center;
+	}
+	/* Con i biglietti l'azione principale è il biglietto e il calendario entra tra le secondarie: quattro in riga, o due per due se il pannello è stretto */
+	.panel .actions.has-ticket {
+		grid-template-columns: repeat(4, 1fr);
+	}
+	.panel .actions.has-ticket .cal {
+		grid-column: auto;
+		flex-direction: column;
+		gap: var(--space-1);
+		padding: var(--space-2) var(--space-1);
+		font-size: var(--text-sm);
+		line-height: var(--lh-tight);
+		text-align: center;
+	}
+	@container (max-width: 25rem) {
+		.panel .actions.has-ticket {
+			grid-template-columns: repeat(2, 1fr);
+		}
+		.panel .actions.has-ticket :global(.btn:not(.wide)),
+		.panel .actions.has-ticket :global(.fav) {
+			flex-direction: row;
+			grid-auto-flow: column;
+			text-align: left;
+		}
+		.panel .hero {
+			aspect-ratio: 2 / 1;
+		}
 	}
 	.hero img {
 		display: block;

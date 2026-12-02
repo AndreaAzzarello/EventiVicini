@@ -212,10 +212,11 @@
 		width: 100%;
 		height: 100%;
 		box-sizing: border-box;
-		border: 2px solid var(--surface);
+		/* Stessa grammatica dei cluster di EventsMap: disco neutro con anello d'accento (≥ 3:1 sulla mappa) */
+		border: 2px solid var(--accent);
 		border-radius: var(--radius-full);
-		background: var(--accent);
-		color: var(--accent-ink);
+		background: var(--surface);
+		color: var(--text);
 		font: var(--fw-strong) var(--text-md) var(--font-body);
 		font-variant-numeric: tabular-nums;
 		box-shadow: var(--shadow-card);

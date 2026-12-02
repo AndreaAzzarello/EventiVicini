@@ -319,29 +319,32 @@
 		box-sizing: border-box;
 		border: 2px solid var(--surface);
 		border-radius: 50% 50% 50% 0;
+		/* Pieno nel colore della categoria: ≥ 4,5:1 sulla mappa chiara, icona a contrasto (--ink-on-pin) */
 		background: var(--ink);
 		box-shadow: var(--shadow-card);
 		transform: rotate(-45deg);
 	}
 	.wrap :global(.ev-pin-icon) {
 		display: grid;
-		color: var(--surface);
+		color: var(--ink-on-pin);
 		transform: rotate(45deg);
 	}
 	.wrap :global(.ev-marker-wrap.active .ev-pin) {
 		border-color: var(--accent);
 		box-shadow: var(--shadow-lift);
 	}
+	/* Cluster neutro: il numero conta, il colore resta ai pin. Disco da 40 px al centro del riquadro da 48 (il bersaglio è il marker di Leaflet) */
 	.wrap :global(.ev-cluster) {
 		display: grid;
 		place-items: center;
-		width: var(--control);
-		height: var(--control);
+		width: var(--control-cluster);
+		height: var(--control-cluster);
+		margin: var(--space-1);
 		box-sizing: border-box;
-		border: 2px solid var(--surface);
+		border: 2px solid var(--accent);
 		border-radius: var(--radius-full);
-		background: var(--accent);
-		color: var(--accent-ink);
+		background: var(--surface);
+		color: var(--text);
 		font: var(--fw-strong) var(--text-md) var(--font-body);
 		font-variant-numeric: tabular-nums;
 		box-shadow: var(--shadow-card);

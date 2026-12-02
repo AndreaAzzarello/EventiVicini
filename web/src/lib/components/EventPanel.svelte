@@ -110,7 +110,8 @@
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
-		background: var(--surface);
+		/* Un gradino sopra card, MapSheet e mappa: tinta propria, bordo marcato e ombra da livello sovrapposto */
+		background: var(--surface-raised);
 		color: var(--text);
 		pointer-events: auto;
 		/* Da 960 px: pannello a destra, sotto l'header */
@@ -119,9 +120,9 @@
 		right: max(var(--space-3), calc((100% - var(--w-wide)) / 2 + var(--space-3)));
 		bottom: var(--space-3);
 		width: min(var(--w-dialog), 40vw);
-		border: 1px solid var(--border);
+		border: 1px solid var(--border-strong);
 		border-radius: var(--radius);
-		box-shadow: var(--shadow-lift);
+		box-shadow: var(--shadow-overlay);
 	}
 	.modal .panel {
 		inset: auto 0 0 0;
@@ -171,6 +172,7 @@
 		min-height: 0;
 		overflow-y: auto;
 		overscroll-behavior: contain;
-		padding: var(--space-3) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+		/* Niente padding in basso: la barra azioni di EventDetail (sticky) arriva al bordo e gestisce da sé la safe area. Il padding laterale è ripreso dai suoi margini negativi. */
+		padding: var(--space-3) var(--space-4) 0;
 	}
 </style>
