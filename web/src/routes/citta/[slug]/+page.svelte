@@ -1,9 +1,10 @@
 <script lang="ts">
 	import Map from '@lucide/svelte/icons/map';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, setContext, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import EventList from '$lib/components/EventList.svelte';
+	import EventsMap from '$lib/components/EventsMap.svelte';
 	import SocialReportRow from '$lib/components/SocialReportRow.svelte';
 	import FilterBar from '$lib/components/FilterBar.svelte';
 	import Seo from '$lib/components/Seo.svelte';
@@ -11,6 +12,7 @@
 	import type { ChosenPlace } from '$lib/geo';
 	import { KEYS, readJson } from '$lib/storage';
 	import { EMPTY_FILTER, applyFilter, filterFromParams, filterToParams, groupingFor, type Filter } from '$lib/filters';
+	import { openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { sections } from '$lib/sections';
 
@@ -18,13 +20,19 @@
 	const PAGE_SIZE = 24;
 
 	let { data } = $props();
+	setContext(PANEL_CONTEXT, true); // le card aprono la scheda sovrapposta
 	let now = $state(Date.now());
 	let mounted = $state(false);
+	/** Da 1024 px la mappa sta accanto alla lista (Leaflet si carica solo da qui in su). */
+	let wide = $state(false);
 	// Il luogo scelto sta solo nel browser: la distanza si calcola qui, non sul server (stessa lettura della scheda evento).
 	let origin = $state<ChosenPlace | null>(null);
 	onMount(() => {
 		now = Date.now();
 		mounted = true;
+		const mq = matchMedia('(min-width: 1024px)');
+		wide = mq.matches;
+		mq.onchange = (e) => (wide = e.matches);
 		const saved = readJson<ChosenPlace | null>(KEYS.place, null);
 		if (saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lng)) origin = saved;
 	});
@@ -66,6 +74,15 @@
 	const waiting = $derived(!data.all && !source && touched); // filtro cambiato, lista completa in arrivo
 	const total = $derived(data.all ? data.events.filter((e) => e.endTime >= now).length : data.liveCount);
 
+	// Mappa della città: i pin degli eventi mostrati; senza cerchio, la vista si adatta ai pin.
+	const mapCenter = $derived(
+		visible.length
+			? { lat: visible.reduce((n, e) => n + e.lat, 0) / visible.length, lng: visible.reduce((n, e) => n + e.lng, 0) / visible.length }
+			: { lat: 42.5, lng: 12.5 }
+	);
+	let hovered = $state<string | null>(null);
+	const highlighted = $derived(hovered ?? page.state.event?.id ?? null);
+
 	async function ensureAll() {
 		if (full || loadingAll) return;
 		loadingAll = true;
@@ -106,7 +123,7 @@
 	path={data.pagina > 1 ? `${page.url.pathname}?pagina=${data.pagina}` : page.url.pathname}
 />
 
-<div class="container narrow">
+<div class="container narrow city">
 	<nav class="crumbs" aria-label="Percorso">
 		<a href="/">Eventi Vicini</a> <span aria-hidden="true">›</span>
 		{#if data.regionSlug}<a href={`/regione/${data.regionSlug}`}>{data.region}</a> <span aria-hidden="true">›</span>
@@ -120,7 +137,9 @@
 	</p>
 	<p class="map-link"><a class="btn btn-sm" href={`/?luogo=${data.slug}&vista=mappa${query ? `&${query}` : ''}`}><Map size={16} aria-hidden="true" /> Vedi sulla mappa</a></p>
 	<FilterBar {filter} onchange={setFilter} showRadius={false} />
-	<EventList events={visible} {now} {counts} {origin} {grouping} loading={waiting}>
+	<div class="cols">
+	<div class="col-list">
+	<EventList events={visible} {now} {counts} {origin} {grouping} loading={waiting} {highlighted} onhover={(id) => (hovered = id)}>
 		{#snippet inline()}<SocialReportRow />{/snippet}
 		{#snippet empty()}
 			{#if total > 0}
@@ -149,9 +168,44 @@
 			</nav>
 		{/if}
 	{/if}
+	</div>
+	{#if wide}
+		<div class="col-map">
+			<EventsMap
+				events={visible}
+				center={mapCenter}
+				radiusKm={0}
+				showRadius={false}
+				{highlighted}
+				onhover={(id) => (hovered = id)}
+				onopen={(id) => {
+					const ev = visible.find((x) => x.id === id);
+					if (ev) openEvent(ev, id);
+				}}
+			/>
+		</div>
+	{/if}
+	</div>
 </div>
 
 <style>
+	/* Da 1024 px: lista in colonna stretta e mappa fissa accanto, come nella home */
+	@media (min-width: 1024px) {
+		.city.narrow {
+			max-width: var(--w-page);
+		}
+		.cols {
+			display: grid;
+			grid-template-columns: var(--w-list) minmax(0, 1fr);
+			gap: var(--space-4);
+			align-items: start;
+		}
+		.col-map {
+			position: sticky;
+			top: calc(var(--header-h) + var(--space-3));
+			height: calc(100dvh - var(--header-h) - var(--space-5));
+		}
+	}
 	.crumbs {
 		display: flex;
 		flex-wrap: wrap;
