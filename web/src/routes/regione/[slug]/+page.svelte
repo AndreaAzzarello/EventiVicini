@@ -1,11 +1,26 @@
 <script lang="ts">
 	import Map from '@lucide/svelte/icons/map';
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import ItalyMap from '$lib/components/ItalyMap.svelte';
 	import Seo from '$lib/components/Seo.svelte';
 	import { cityPath } from '$lib/event';
 	import { fmtNum } from '$lib/format';
 
 	let { data } = $props();
+	/** Da 1024 px i comuni della regione stanno anche su una mappa accanto all'elenco (Leaflet si carica solo da qui in su). */
+	let wide = $state(false);
+	onMount(() => {
+		const mq = matchMedia('(min-width: 1024px)');
+		wide = mq.matches;
+		mq.onchange = (e) => (wide = e.matches);
+	});
+	const region = $derived({ slug: data.slug, name: data.name, comuni: data.comuni });
+	function pick(p: { slug?: string }, opts?: { radiusKm?: number }) {
+		if (!p.slug) return;
+		void goto(opts?.radiusKm ? `/?luogo=${p.slug}&vista=mappa&r=${opts.radiusKm}` : cityPath(p.slug));
+	}
 	const withEvents = $derived(data.comuni.filter((c) => c.events > 0));
 	const without = $derived(data.comuni.filter((c) => !c.events));
 	const count = (n: number) => (n === 1 ? '1 evento' : `${fmtNum(n)} eventi`);
@@ -17,7 +32,7 @@
 	path={page.url.pathname}
 />
 
-<div class="container narrow">
+<div class="container narrow wide region">
 	<nav class="crumbs" aria-label="Percorso">
 		<a href="/">Eventi Vicini</a> <span aria-hidden="true">›</span>
 		<span aria-current="page">{data.name}</span>
@@ -27,6 +42,8 @@
 	{#if data.month}<p class="month">{data.month}</p>{/if}
 	<p class="map-link"><a class="btn btn-sm" href={`/?luogo=${data.slug}&vista=mappa&r=100`}><Map size={16} aria-hidden="true" /> Vedi sulla mappa</a></p>
 
+	<div class="cols">
+	<div class="col-list">
 	<ul class="comuni">
 		{#each withEvents as c (c.slug)}
 			<li>
@@ -41,9 +58,27 @@
 		<h2>Per ora senza eventi</h2>
 		<p class="muted">{without.map((c) => (c.alt ? `${c.name} / ${c.alt}` : c.name)).join(', ')}.</p>
 	{/if}
+	</div>
+	{#if wide}
+		<div class="col-map"><ItalyMap regions={[region]} {region} onpick={pick} /></div>
+	{/if}
+	</div>
 </div>
 
 <style>
+	@media (min-width: 1024px) {
+		.cols {
+			display: grid;
+			grid-template-columns: var(--w-list) minmax(0, 1fr);
+			gap: var(--space-4);
+			align-items: start;
+		}
+		.col-map {
+			position: sticky;
+			top: calc(var(--header-h) + var(--space-3));
+			height: calc(100dvh - var(--header-h) - var(--space-5));
+		}
+	}
 	.map-link {
 		margin: 0 0 var(--space-4);
 	}

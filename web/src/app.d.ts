@@ -6,6 +6,11 @@ declare global {
 		interface Error {
 			message: string;
 		}
+		/** Shallow routing (lib/eventPanel.ts): l'evento aperto nella scheda sovrapposta e l'id della card o del pin da cui è partito. */
+		interface PageState {
+			event?: import('$lib/event').Event;
+			origin?: string | null;
+		}
 	}
 }
 

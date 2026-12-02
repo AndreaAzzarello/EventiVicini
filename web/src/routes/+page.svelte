@@ -6,12 +6,13 @@
 	import Map from '@lucide/svelte/icons/map';
 	import MapPin from '@lucide/svelte/icons/map-pin';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
-	import { onMount, tick as flush, untrack } from 'svelte';
+	import { onMount, setContext, tick as flush, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import EventList from '$lib/components/EventList.svelte';
 	import SocialReportRow from '$lib/components/SocialReportRow.svelte';
 	import EventsMap from '$lib/components/EventsMap.svelte';
+	import ItalyMap from '$lib/components/ItalyMap.svelte';
 	import FilterBar from '$lib/components/FilterBar.svelte';
 	import SearchBox from '$lib/components/SearchBox.svelte';
 	import Seo from '$lib/components/Seo.svelte';
@@ -21,6 +22,7 @@
 	import type { Event } from '$lib/event';
 	import { applyFilter, filterFromParams, groupingFor, type Filter } from '$lib/filters';
 	import { DEFAULT_RADIUS_KM, distanceKm, SNAP_MARGIN_KM, snapCoord, type ChosenPlace } from '$lib/geo';
+	import { openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { locateMe } from '$lib/locate';
 	import { homeUrl, nearestComune, strongPlace } from '$lib/places';
@@ -28,6 +30,7 @@
 	import { KEYS, readJson, writeJson } from '$lib/storage';
 
 	let { data } = $props();
+	setContext(PANEL_CONTEXT, true); // le card aprono la scheda sovrapposta
 
 	let filter = $state<Filter>(filterFromParams(page.url.searchParams));
 	// Il luogo vive nell'URL (?luogo= / ?nome=&lat=&lng=): lo risolve la load, il resto della pagina lo segue.
@@ -43,10 +46,14 @@
 	let now = $state(Date.now());
 	let view = $state<'list' | 'map'>(page.url.searchParams.get('vista') === 'mappa' ? 'map' : 'list');
 	let wide = $state(false);
+	/** Da 1024 px: nella scelta del luogo, accanto compare la mappa dell'Italia (solo se non c'è un luogo salvato che arriva a momenti). */
+	let xl = $state(false);
+	let savedPlaceComing = false;
 	/** Card o pin sotto il puntatore o col focus, e evento aperto nell'anteprima della mappa: la lista e la mappa evidenziano l'uno o l'altro. */
 	let hovered = $state<string | null>(null);
 	let selected = $state<string | null>(null);
-	const highlighted = $derived(hovered ?? selected);
+	// Con la scheda aperta la sua card (e il suo pin) restano evidenziati.
+	const highlighted = $derived(hovered ?? selected ?? page.state.event?.id ?? null);
 	let search: SearchBox | undefined = $state();
 	let list: EventList | undefined = $state();
 	/** Primo accesso senza posizione salvata né permesso di geolocalizzazione: si sceglie il luogo dalla ricerca. */
@@ -69,6 +76,11 @@
 	const eventMatches = (text: string) => applyFilter(events, { ...filter, q: text }, now, place);
 	const placeHit = $derived(filter.q.trim() ? strongPlace(filter.q, coverageStore.regions, comuniStore.index) : null);
 
+	const showItaly = $derived(xl && needsPlace && !savedPlaceComing);
+	$effect(() => {
+		if (showItaly) coverageStore.load();
+	});
+
 	const nav = { keepFocus: true, noScroll: true } as const;
 
 	onMount(() => {
@@ -77,9 +89,13 @@
 			needsPlace = true;
 			document.documentElement.removeAttribute('data-saved-place'); // la scelta del luogo deve vedersi
 		}
+		savedPlaceComing = document.documentElement.hasAttribute('data-saved-place');
 		const mq = matchMedia('(min-width: 960px)');
 		wide = mq.matches;
 		mq.onchange = (e) => (wide = e.matches);
+		const mqXl = matchMedia('(min-width: 1024px)');
+		xl = mqXl.matches;
+		mqXl.onchange = (e) => (xl = e.matches);
 		const tick = setInterval(() => (now = Date.now()), 60_000);
 		return () => clearInterval(tick);
 	});
@@ -261,7 +277,7 @@
 	</ul>
 {/snippet}
 
-<div class="container home">
+<div class="container wide home">
 	<section class="intro" aria-labelledby="h1">
 		<h1 id="h1" class="display">Cosa succede <span class="display-em">vicino a te</span></h1>
 		{#if !needsPlace}
@@ -281,6 +297,8 @@
 	</section>
 
 	{#if needsPlace}
+		<div class="first-layout">
+			<div class="first-col">
 		<section class="first-visit" aria-labelledby="first-title">
 			<h2 id="first-title">Dove cerchi eventi?</h2>
 			<p class="muted">Scrivi il tuo comune o la tua regione, oppure usa la tua posizione.</p>
@@ -317,6 +335,13 @@
 		{@render welcome('after')}
 		<!-- Chi ha già un luogo salvato (lo segnala app.html) vede lo scheletro delle card, non la scelta, mentre arriva il suo luogo -->
 		<div class="pending-list" aria-hidden="true"><EventList events={[]} {now} loading /></div>
+			</div>
+			{#if showItaly}
+				<div class="first-map">
+					<ItalyMap regions={coverageStore.regions} onpick={choosePlace} />
+				</div>
+			{/if}
+		</div>
 	{:else}
 		<FilterBar {filter} onchange={setFilter}>
 			<SearchBox bind:this={search} {filter} onfilter={setFilter} onplace={choosePlace} {eventMatches} />
@@ -425,6 +450,10 @@
 						onhover={(id) => (hovered = id)}
 						onselect={(id) => (selected = id)}
 						onlist={showInList}
+						onopen={(id) => {
+							const ev = events.find((x) => x.id === id);
+							if (ev) openEvent(ev, id);
+						}}
 					/>
 				{/if}
 			</div>
@@ -441,6 +470,19 @@
 	/* Uno schermo intero in ogni stato: il passaggio lista → prima visita non sposta il footer (CLS). */
 	.home {
 		min-height: 100svh;
+	}
+	@media (min-width: 1024px) {
+		.first-layout {
+			display: grid;
+			grid-template-columns: minmax(0, var(--w-list)) minmax(0, 1fr);
+			gap: var(--space-4);
+			align-items: start;
+		}
+		.first-map {
+			position: sticky;
+			top: calc(var(--header-h) + var(--space-3));
+			height: calc(100dvh - var(--header-h) - var(--space-5));
+		}
 	}
 	.first-visit {
 		margin: var(--space-4) 0;
@@ -727,6 +769,12 @@
 		.split .list-pane,
 		.split .map-pane {
 			display: block !important;
+		}
+	}
+	/* Da 1024 px la lista è una colonna stretta e la mappa prende il resto (stessa idea di città e regione) */
+	@media (min-width: 1024px) {
+		.split {
+			grid-template-columns: var(--w-list) minmax(0, 1fr);
 		}
 		.map-pane {
 			position: sticky;

@@ -19,6 +19,7 @@
 	--radius-full: 999px;
 	--control-sm: 32px;
 	--control: 48px;
+	--control-cluster: 40px; /* disco visibile del cluster sulla mappa, dentro il riquadro cliccabile da --control */
 	--header-h: 64px;
 	/* Dove si agganciano gli elementi sticky sotto l'header (che ha anche il padding della safe area in alto) */
 	--header-offset: calc(var(--header-h) + env(safe-area-inset-top));
@@ -29,12 +30,15 @@
 	--z-menu: 950; /* menu a tendina (suggerimenti della ricerca): sopra gli sticky della pagina, sotto l'header */
 	--z-header: 1000;
 	--z-sheet: 1100; /* scheda della mappa: vale dentro la mappa isolata */
+	--z-panel: 1200; /* scheda evento sovrapposta (EventPanel): sopra l'header solo su telefono */
 	--z-toast: 2000;
 
 	/* Larghezze dei contenitori */
 	--w-prose: 760px;
 	--w-page: 1200px;
+	--w-wide: 1600px; /* home, città e regione da 1024 px: lista + mappa, centrati con margini uguali */
 	--w-dialog: 480px;
+	--w-list: 380px; /* colonna della lista accanto alla mappa, da 1024 px */
 
 	/* Tipografia: due pesi, una scala */
 	--font-display: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
@@ -81,29 +85,44 @@
 	--crimson: #a3194a;
 	--crimson-light: #f58aa8;
 
-	/* Carta calda (tema chiaro) e notte calda (tema scuro): gli sfondi della pagina */
+	/* Carta calda (tema chiaro) e notte calda (tema scuro): gli sfondi della pagina.
+	   Gradini di superficie (sfondo → card → scheda), ciascuno a circa 1,1–1,2:1 dal precedente:
+	   chiaro bg #f5ecdf, card #fffdfa, scheda #fbf3ec; scuro bg #191512, card #2b2521, scheda #362d28.
+	   Il secondo gradino scuro (#372f2b) è il massimo per cui l'accento resta ≥ 4,5 (design.test.ts). */
 	--paper: #f5ecdf;
-	--night: #1f1a16;
+	--paper-surface: #fffdfa;
+	--paper-raised: #fbf3ec;
+	--night: #191512;
+	--night-surface: #2b2521;
+	--night-surface-2: #372f2b;
+	--night-raised: #362d28;
 
-	/* Categorie: toni naturali italiani, solo come inchiostro (icone, marker, motivi) e come tinta tenue di fondo */
-	--plum: #7a3b69;
-	--plum-light: #d9a4cb;
-	--ochre: #8a5d0c;
-	--ochre-light: #e3b862;
-	--teal: #1f6f6b;
-	--teal-light: #82c9c1;
-	--olive: #586718;
-	--olive-light: #b9c76d;
-	--coral: #ad4a58;
-	--coral-light: #f2a4ac;
-	--sand: #7d6238;
-	--sand-light: #d6b98c;
+	/* Categorie: sei tinte distanziate (viola, ambra, blu, verde, magenta, verde acqua) più il grigio di «altro».
+	   Chiaro = inchiostro pieno (pin, icone, etichette), scuro = variante chiara. Distanza di tinta ≥ 20° (design.test.ts). */
+	--violet: #7b3fa6;
+	--violet-light: #c9a2e6;
+	--amber: #9a5600;
+	--amber-light: #e8b05a;
+	--blue: #1f5fa8;
+	--blue-light: #8fb8ef;
+	--green: #2e7031;
+	--green-light: #8fcf8a;
+	--magenta: #b8306a;
+	--magenta-light: #f29abf;
+	--aqua: #0f6e6a;
+	--aqua-light: #6fd0c8;
+	--stone: #5b5650;
+	--stone-light: #c4bcb4;
+	/* Icona sul pin pieno: bianco sull'inchiostro scuro (chiaro), notte sull'inchiostro chiaro (scuro) */
+	--pin-ink-light: #ffffff;
 
 	/* Ruoli: chiaro e scuro in un solo posto. Il tema segue il sistema, data-theme lo forza. */
 	color-scheme: light dark;
 	--bg: light-dark(var(--paper), var(--night));
-	--surface: light-dark(var(--gray-50), var(--gray-800));
-	--surface-2: light-dark(var(--gray-200), var(--gray-700));
+	--surface: light-dark(var(--paper-surface), var(--night-surface));
+	--surface-2: light-dark(var(--gray-200), var(--night-surface-2));
+	/* Scheda evento sovrapposta: un gradino sopra le card, bordo --border-strong e --shadow-overlay */
+	--surface-raised: light-dark(var(--paper-raised), var(--night-raised));
 	--border: light-dark(var(--gray-300), var(--gray-600));
 	--border-strong: var(--gray-400);
 	--text: light-dark(var(--gray-900), var(--gray-100));
@@ -126,13 +145,15 @@
 	--lift: -2px;
 	--shadow-lift: 0 var(--space-1) var(--space-3) light-dark(rgb(24 21 19 / 0.12), rgb(0 0 0 / 0.5));
 	/* Palette di categoria: --cat-X è l'inchiostro, --cat-X-soft la tinta tenue (14% sulla superficie) */
-	--cat-music: light-dark(var(--plum), var(--plum-light));
-	--cat-food: light-dark(var(--ochre), var(--ochre-light));
-	--cat-culture: light-dark(var(--teal), var(--teal-light));
-	--cat-sport: light-dark(var(--olive), var(--olive-light));
-	--cat-kids: light-dark(var(--coral), var(--coral-light));
-	--cat-market: light-dark(var(--sand), var(--sand-light));
-	--cat-other: light-dark(var(--gray-500), var(--gray-300));
+	--cat-music: light-dark(var(--violet), var(--violet-light));
+	--cat-food: light-dark(var(--amber), var(--amber-light));
+	--cat-culture: light-dark(var(--blue), var(--blue-light));
+	--cat-sport: light-dark(var(--green), var(--green-light));
+	--cat-kids: light-dark(var(--magenta), var(--magenta-light));
+	--cat-market: light-dark(var(--aqua), var(--aqua-light));
+	--cat-other: light-dark(var(--stone), var(--stone-light));
+	/* Icona sul pin della mappa (resta leggibile ≥ 4,5 su ogni --cat-*) */
+	--ink-on-pin: light-dark(var(--pin-ink-light), var(--night));
 	--cat-music-soft: color-mix(in srgb, var(--cat-music) 14%, var(--surface));
 	--cat-food-soft: color-mix(in srgb, var(--cat-food) 14%, var(--surface));
 	--cat-culture-soft: color-mix(in srgb, var(--cat-culture) 14%, var(--surface));

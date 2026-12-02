@@ -54,8 +54,8 @@ export function regionCenter(r: CoverageRegion): LatLng {
 	};
 }
 
-const regionPlace = (r: CoverageRegion): ChosenPlace => ({ ...regionCenter(r), label: r.name, slug: r.slug, region: r.name });
-const comunePlace = (c: CoverageComune, r: CoverageRegion): ChosenPlace => ({
+export const regionPlace = (r: CoverageRegion): ChosenPlace => ({ ...regionCenter(r), label: r.name, slug: r.slug, region: r.name });
+export const comunePlace = (c: CoverageComune, r: CoverageRegion): ChosenPlace => ({
 	lat: c.lat,
 	lng: c.lng,
 	label: c.name,

@@ -98,6 +98,8 @@ function suite(reduced: boolean) {
 
 	test.describe('scheda mappa', () => {
 		const focusedMarker = (page: Page) => page.locator('.ev-marker-wrap:focus');
+		// Da 960 px un pin singolo apre la scheda sovrapposta, non l'anteprima (event-panel.spec.ts): qui si prova la finestra stretta.
+		test.beforeEach(({ page }) => test.skip((page.viewportSize()?.width ?? 0) >= 960, 'da 960 px il pin apre la scheda sovrapposta'));
 
 		async function open(page: Page) {
 			await page.goto('/?luogo=modena&vista=mappa');

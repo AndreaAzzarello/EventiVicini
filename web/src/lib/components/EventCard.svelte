@@ -3,9 +3,11 @@
 	import Clock from '@lucide/svelte/icons/clock';
 	import MapPin from '@lucide/svelte/icons/map-pin';
 	import Ticket from '@lucide/svelte/icons/ticket';
+	import { getContext } from 'svelte';
 	import { CATEGORY_ICONS } from '$lib/categoryIcons';
 	import { allDay, formatTime, romeParts, sentence, shortDate, shortDay } from '$lib/dates';
 	import { CATEGORIES, eventPath, isForKids, isFree, PRICE_TYPES, runningLabel, type Event } from '$lib/event';
+	import { isPlainClick, openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { distanceKm, type LatLng } from '$lib/geo';
 	import { imageFallback } from '$lib/imageFallback';
@@ -38,6 +40,14 @@
 		high?: boolean;
 		onhover?: (id: string | null) => void;
 	} = $props();
+
+	// Dove c'è la scheda sovrapposta (home, città, regione) il clic la apre sul posto; altrove il collegamento naviga.
+	const overlay = getContext<boolean | undefined>(PANEL_CONTEXT);
+	function open(e: MouseEvent) {
+		if (!overlay || !isPlainClick(e)) return;
+		e.preventDefault();
+		openEvent(event);
+	}
 
 	const MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 	const WEEKDAYS = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
@@ -83,7 +93,7 @@
 	</div>
 	<div class="body">
 		<p class="kicker"><CategoryIcon size={16} aria-hidden="true" />{CATEGORIES[event.category]}{#if running === 'Mostra'}<span> · Mostra</span>{/if}</p>
-		<h3><a href={eventPath(event)} class="stretched">{event.title}</a></h3>
+		<h3><a href={eventPath(event)} class="stretched" data-sveltekit-preload-data={overlay ? 'off' : undefined} onclick={open}>{event.title}</a></h3>
 		<ul class="facts">
 			<li><Clock size={16} aria-hidden="true" /><span>{whenText}</span></li>
 			<li>

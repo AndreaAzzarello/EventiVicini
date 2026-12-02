@@ -106,6 +106,12 @@ img {
 .narrow {
 	max-width: var(--w-prose);
 }
+/* Viste lista + mappa (home, città, regione): da 1024 px contenuto più largo, sempre centrato (header e footer inclusi) */
+@media (min-width: 1024px) {
+	.container.wide {
+		max-width: var(--w-wide);
+	}
+}
 
 .muted {
 	color: var(--muted);
@@ -388,16 +394,17 @@ dialog::backdrop {
 	margin-bottom: var(--space-2);
 }
 
-/* Tessere OSM in toni caldi e desaturati (carta), nel tema scuro invertite e scaldate: i marker restano a colori. */
+/* Tessere OSM in toni caldi: nel tema chiaro appena scaldate, nel tema scuro invertite quasi del tutto e schiarite
+   (terreno poco più chiaro della pagina, strade e parchi leggibili). I marker restano a colori. Solo filtri CSS sulle tessere esistenti. */
 .leaflet-tile-pane {
-	filter: sepia(0.3) saturate(0.7) brightness(1.02);
+	filter: sepia(0.2) saturate(0.8);
 }
 :root[data-theme='dark'] .leaflet-tile-pane {
-	filter: invert(1) hue-rotate(180deg) sepia(0.3) brightness(1.1) contrast(0.95) saturate(0.6);
+	filter: invert(0.9) hue-rotate(180deg) sepia(0.2) saturate(0.5) brightness(1.3) contrast(0.9);
 }
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']) .leaflet-tile-pane {
-		filter: invert(1) hue-rotate(180deg) sepia(0.3) brightness(1.1) contrast(0.95) saturate(0.6);
+		filter: invert(0.9) hue-rotate(180deg) sepia(0.2) saturate(0.5) brightness(1.3) contrast(0.9);
 	}
 }
 .leaflet-container {
