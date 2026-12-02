@@ -111,3 +111,27 @@ describe('ricerca su tutti i comuni', () => {
 		expect(rank('s')).toEqual([]);
 	});
 });
+
+describe('seconda riga dei suggerimenti (line2)', () => {
+	it('«mo»: provincia e regione per esteso; solo comuni e regioni, mai una provincia', () => {
+		const hits = rank('mo', [], 20);
+		expect(hits.length).toBeGreaterThan(0);
+		for (const h of hits) {
+			expect(['comune', 'regione']).toContain(h.kind);
+			expect(h.line2, h.place.label).toBeTruthy();
+		}
+		expect(rank('modena')[0].line2).toBe('Provincia di Modena · Emilia-Romagna');
+	});
+	it('nome bilingue: il nome principale resta l’etichetta, l’altro nome apre la seconda riga', () => {
+		const [hit] = rank('moso in passiria');
+		expect(hit.place.label).toBe('Moso in Passiria');
+		expect(hit.line2).toBe('Moos in Passeier · Provincia di Bolzano · Trentino-Alto Adige');
+	});
+	it('Valle d’Aosta: solo la regione, senza «Prov. AO»', () => {
+		expect(rank('aosta')[0].line2).toBe("Aoste · Valle d'Aosta");
+	});
+	it('le regioni dicono «Regione»', () => {
+		const regions: CoverageRegion[] = [{ slug: 'toscana', name: 'Toscana', comuni: [{ name: 'Siena', slug: 'siena', province: 'SI', lat: 43.3, lng: 11.3, events: 2 }] }];
+		expect(rank('toscana', regions).find((h) => h.kind === 'regione')?.line2).toBe('Regione');
+	});
+});

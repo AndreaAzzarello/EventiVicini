@@ -65,7 +65,7 @@ describe('shapeResults: città (home, #101)', () => {
 	it('«modena»: la provincia (rank 12, place null) non è un risultato; resta il comune con la seconda riga', () => {
 		const r = shapeResults(MODENA, 'city', 'modena');
 		expect(r).toHaveLength(1);
-		expect(r[0]).toMatchObject({ label: 'Modena (MO)', detail: 'Prov. MO · Emilia-Romagna', lat: 44.6458885 });
+		expect(r[0]).toMatchObject({ label: 'Modena (MO)', detail: 'Provincia di Modena · Emilia-Romagna', lat: 44.6458885 });
 		expect(r[0].place).not.toBeNull();
 	});
 	it('nessun risultato di tipo provincia o regione: place sempre valorizzato', () => {

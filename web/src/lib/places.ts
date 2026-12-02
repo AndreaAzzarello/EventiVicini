@@ -2,6 +2,7 @@
 // Puro e senza dipendenze dal browser: lo usano la ricerca, la load server e i test.
 import { comunePlace as datasetPlace, fold, foldedScore, scoreComune, shorten, type Comune } from './comuni';
 import { slugify } from './event';
+import { placeLine } from './province';
 import { filterToParams, type Filter } from './filters';
 import { DEFAULT_RADIUS_KM, distanceKm, RADII_KM, type ChosenPlace, type LatLng } from './geo';
 
@@ -31,7 +32,7 @@ export interface PlaceHit {
 	place: ChosenPlace;
 	/** Riga di dettaglio: provincia o regione. */
 	detail: string;
-	/** Seconda riga sotto il nome (solo risultati di ricerca fuori copertura): provincia e regione. */
+	/** Seconda riga sotto il nome: nome nell'altra lingua, provincia e regione («Provincia di Modena · Emilia-Romagna»); «Regione» per le regioni. */
 	line2?: string;
 	events: number;
 	/** 0 esatto, 1 prefisso, 2 inizio di parola, 3 contenuto. */
@@ -79,6 +80,7 @@ export function rankPlaces(text: string, regions: CoverageRegion[], limit = 6, c
 				kind: 'comune',
 				place: datasetPlace(c),
 				detail: [c.alt, c.province && `(${c.province})`].filter(Boolean).join(' '),
+				line2: placeLine(c),
 				events: c.events,
 				score,
 				pop: c.pop
@@ -94,6 +96,7 @@ export function rankPlaces(text: string, regions: CoverageRegion[], limit = 6, c
 						kind: 'comune',
 						place: comunePlace(c, r),
 						detail: [c.alt, c.province && `(${c.province})`].filter(Boolean).join(' '),
+						line2: placeLine({ alt: c.alt, province: c.province, region: r.name }),
 						events: c.events,
 						score: Math.min(...scores)
 					});
@@ -104,6 +107,7 @@ export function rankPlaces(text: string, regions: CoverageRegion[], limit = 6, c
 				kind: 'regione',
 				place: regionPlace(r),
 				detail: 'Regione',
+				line2: 'Regione',
 				events: r.comuni.reduce((n, c) => n + c.events, 0),
 				score: s
 			});
@@ -146,6 +150,7 @@ export function balancedPlaces(regions: CoverageRegion[], limit = 12, first = 'm
 		kind: 'comune',
 		place: comunePlace(c, r),
 		detail: c.province ? `(${c.province})` : '',
+		line2: placeLine({ alt: c.alt, province: c.province, region: r.name }),
 		events: c.events,
 		score: 0
 	});
@@ -180,6 +185,7 @@ export function popularPlaces(regions: CoverageRegion[], limit = 6): PlaceHit[] 
 			kind: 'comune' as const,
 			place: comunePlace(c, r),
 			detail: c.province ? `(${c.province})` : '',
+			line2: placeLine({ alt: c.alt, province: c.province, region: r.name }),
 			events: c.events,
 			score: 0
 		}));

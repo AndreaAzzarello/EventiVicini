@@ -1,5 +1,6 @@
 // Risposta di Nominatim → risultati che l'utente sa distinguere. Puro: lo usa /api/geocode (nel Worker, al massimo 5 elementi) e i test.
 import { fold } from './comuni';
+import { placeLine } from './province';
 import { distanceKm, placeFromNominatim, type Place } from './geo';
 
 export interface Hit {
@@ -69,13 +70,13 @@ function describe(h: Hit, place: Place | null): { label: string; detail: string 
 
 const rankOf = (h: Hit) => h.place_rank ?? 0;
 
-/** Seconda riga dei risultati della home: provincia (sigla) e regione, per distinguere i comuni omonimi. */
-const provinceLine = (place: Place) => [place.province && `Prov. ${place.province}`, place.region].filter(Boolean).join(' · ');
+/** Seconda riga dei risultati della home: «Provincia di Modena · Emilia-Romagna», per distinguere i comuni omonimi. */
+const provinceLine = (place: Place) => placeLine(place);
 
 /**
  * - `address`: scarta le aree più ampie di un comune (non possono collocare l'evento) e dà a ogni risultato etichetta + dettaglio.
  * - `city` (home): scarta le aree più ampie di un comune (la provincia «Modena, Emilia-Romagna, Italia» spostava la mappa sul suo
- *   centroide); l'etichetta è «Comune (PR)» e il dettaglio «Prov. PR · Regione».
+ *   centroide); l'etichetta è «Comune (PR)» e il dettaglio «Provincia di X · Regione».
  * - `reverse` (da coordinate): un solo risultato, etichetta «Comune (PR)», senza filtri né dettaglio.
  * Poi toglie i duplicati (stessa etichetta e dettaglio entro 1 km: resta il più specifico) e mette per primo il comune
  * che si chiama come il testo cercato, poi gli altri centri abitati, poi vie e luoghi (a parità, l'ordine di Nominatim).
