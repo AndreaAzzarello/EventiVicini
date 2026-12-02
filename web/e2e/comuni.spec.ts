@@ -9,7 +9,7 @@ const search = (page: Page) => page.getByRole('region', { name: 'Dove cerchi eve
 test('comune piccolo senza eventi vicini: si allarga il raggio e lo si dice', async ({ page }) => {
 	await page.goto('/');
 	await search(page).fill('pavullo nel frig');
-	await page.getByRole('option', { name: /Pavullo nel Frignano \(MO\)/ }).click();
+	await page.getByRole('option', { name: /Pavullo nel Frignano Provincia di Modena/ }).click();
 	await expect(page).toHaveURL(/luogo=pavullo-nel-frignano/);
 	await expect(page).toHaveURL(/r=50/); // il comune con eventi più vicino (Modena) è a ~35 km
 	await expect(page.getByText('Nessun evento a Pavullo nel Frignano nei prossimi giorni.')).toBeVisible();
@@ -24,10 +24,10 @@ test('omonimi: due voci distinte dalla sigla, ognuna col suo indirizzo', async (
 	await search(page).fill('samone');
 	const options = page.getByRole('option');
 	await expect(options).toHaveCount(2);
-	await expect(page.getByRole('option', { name: /Samone \(TO\)/ })).toBeVisible();
-	await expect(page.getByRole('option', { name: /Samone \(TN\)/ })).toBeVisible();
+	await expect(page.getByRole('option', { name: /Samone Provincia di Torino/ })).toBeVisible();
+	await expect(page.getByRole('option', { name: /Samone Provincia di Trento/ })).toBeVisible();
 	expect(await noOverflow(page)).toBe(true);
-	await page.getByRole('option', { name: /Samone \(TN\)/ }).click();
+	await page.getByRole('option', { name: /Samone Provincia di Trento/ }).click();
 	await expect(page).toHaveURL(/luogo=samone-tn/);
 	await expect(page.getByRole('button', { name: /^Samone/ })).toBeVisible();
 
@@ -38,7 +38,7 @@ test('omonimi: due voci distinte dalla sigla, ognuna col suo indirizzo', async (
 test('nome bilingue: Meran trova Merano, anche senza eventi', async ({ page }) => {
 	await page.goto('/');
 	await search(page).fill('Meran');
-	await page.getByRole('option', { name: /Merano Meran \(BZ\)/ }).click();
+	await page.getByRole('option', { name: /Merano Meran/ }).click();
 	await expect(page).toHaveURL(/luogo=merano/);
 	await expect(page.getByRole('button', { name: /^Merano/ })).toBeVisible();
 	expect(await noOverflow(page)).toBe(true);

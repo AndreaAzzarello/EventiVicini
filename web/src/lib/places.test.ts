@@ -288,4 +288,11 @@ describe('balancedPlaces (#22)', () => {
 	it('copertura vuota: nessuna città', () => {
 		expect(balancedPlaces([], 12)).toEqual([]);
 	});
+	it('ogni voce ha la seconda riga con provincia e regione (anche popolari e regioni)', () => {
+		const [first] = balancedPlaces(MANY, 3);
+		expect(first.line2).toBe('Prov. XX · Emilia-Romagna');
+		expect(popularPlaces(MANY, 3).every((h) => !!h.line2)).toBe(true);
+		expect(rankPlaces('emilia', MANY).find((h) => h.kind === 'regione')?.line2).toBe('Regione');
+		expect(rankPlaces('bozen', REGIONS)[0].line2).toMatch(/^Bozen · Provincia di Bolzano · Trentino-Alto Adige$/);
+	});
 });

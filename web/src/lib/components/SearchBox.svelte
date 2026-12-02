@@ -42,6 +42,7 @@
 	let showPopular = $state(false);
 	let remote = $state<PlaceHit[]>([]);
 	let remoteBusy = $state(false);
+	let up = $state(false); // poco spazio sotto il campo (tastiera) e di più sopra: il menu si apre verso l'alto
 
 	const text = $derived(typed ?? (placesOnly ? '' : filter.q));
 
@@ -170,30 +171,53 @@
 	}
 
 	/**
-	 * Altezza del menu = area realmente visibile sotto il campo. Con la tastiera di iOS il layout viewport non si ridimensiona:
-	 * conta il visualViewport (ripiego: innerHeight, e il valore di default del CSS). Se restano meno di 3 righe, il campo sale
-	 * sotto l'header (scroll-margin-top) per far posto ai suggerimenti.
+	 * Altezza del menu = area realmente visibile accanto al campo. Con la tastiera di iOS il layout viewport non si ridimensiona:
+	 * conta il visualViewport (ripiego: innerHeight, e il valore di default del CSS). Se sotto il campo restano meno di 3 righe,
+	 * prima lo si porta in alto (scroll-margin-top lo tiene sotto l'header); se non basta, il menu si apre dove c'è più spazio.
+	 * Nessun minimo forzato: il menu non esce mai dall'area visibile, scorre al suo interno.
 	 */
 	function fit() {
 		if (!pop || !box || !input) return;
 		const row = input.offsetHeight || 48;
 		const vv = window.visualViewport;
-		const room = () => (vv ? vv.offsetTop + vv.height : innerHeight) - pop!.getBoundingClientRect().top - 8;
-		if (room() < 3 * row) box.scrollIntoView({ block: 'start' });
-		pop.style.setProperty('--pop-max', `${Math.max(2 * row, Math.floor(room()))}px`);
+		const bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+		const space = () => {
+			const r = box!.getBoundingClientRect();
+			const header = document.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
+			const below = bottom - r.bottom - 12;
+			const above = r.top - Math.max(vv?.offsetTop ?? 0, header) - 12;
+			return { below, above };
+		};
+		let s = space();
+		if (s.below < 3 * row) {
+			box.scrollIntoView({ block: 'start' });
+			s = space();
+		}
+		up = s.below < 3 * row && s.above > s.below;
+		pop.style.setProperty('--pop-max', `${Math.max(0, Math.floor(up ? s.above : s.below))}px`);
 	}
+
+	let frame = 0;
+	const schedule = () => {
+		cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(fit);
+	};
 
 	$effect(() => {
 		if (!expanded) return;
+		void options.length; // nuovi suggerimenti: l'altezza cambia
 		fit();
 		const vv = window.visualViewport;
-		vv?.addEventListener('resize', fit);
-		vv?.addEventListener('scroll', fit);
-		addEventListener('resize', fit);
+		vv?.addEventListener('resize', schedule);
+		vv?.addEventListener('scroll', schedule);
+		addEventListener('resize', schedule);
+		addEventListener('scroll', schedule, { passive: true });
 		return () => {
-			vv?.removeEventListener('resize', fit);
-			vv?.removeEventListener('scroll', fit);
-			removeEventListener('resize', fit);
+			cancelAnimationFrame(frame);
+			vv?.removeEventListener('resize', schedule);
+			vv?.removeEventListener('scroll', schedule);
+			removeEventListener('resize', schedule);
+			removeEventListener('scroll', schedule);
 		};
 	});
 
@@ -228,7 +252,7 @@
 		enterkeyhint="search"
 	/>
 	<p class="visually-hidden" role="status">{status}</p>
-	<div class="pop" bind:this={pop} hidden={!expanded}>
+	<div class="pop" class:up bind:this={pop} hidden={!expanded}>
 		<ul id={listId} role="listbox" aria-label="Suggerimenti">
 			{#if places.length}
 				<li role="presentation" class="group">
@@ -245,7 +269,7 @@
 								onclick={() => pick(i)}
 							>
 								<MapPin size={16} aria-hidden="true" />
-								<span class="grow"><span class="name">{hit.place.label}</span> <span class="muted">{hit.detail}</span>{#if hit.line2}<span class="sub">{hit.line2}</span>{/if}</span>
+								<span class="grow ellip"><span class="name">{hit.place.label}</span>{#if hit.line2}<span class="sub">{hit.line2}</span>{/if}</span>
 								<span class="n">
 									{#if hit.events > 0 && hit.place.slug !== undefined}{hit.events === 1 ? '1 evento' : `${fmtNum(hit.events)} eventi`}{:else if hit.place.slug === undefined && hit.events === 0}Pochi eventi in questa zona{/if}
 								</span>
@@ -309,8 +333,8 @@
 		right: 0;
 		z-index: var(--z-menu);
 		margin-top: var(--space-1);
-		/* --pop-max: area visibile sotto il campo (la imposta fit() in px); di partenza il 60% dell'altezza minima dello schermo */
-		--pop-max: 60svh;
+		/* --pop-max: area visibile accanto al campo (la imposta fit() in px); di partenza metà dell'altezza visibile */
+		--pop-max: 50svh;
 		max-height: min(var(--w-dialog), var(--pop-max));
 		overflow-y: auto;
 		overscroll-behavior: contain;
@@ -319,6 +343,17 @@
 		border-radius: var(--radius);
 		background: var(--surface);
 		box-shadow: var(--shadow-overlay);
+	}
+	@supports (height: 1dvh) {
+		.pop {
+			--pop-max: 50dvh;
+		}
+	}
+	.pop.up {
+		top: auto;
+		bottom: 100%;
+		margin-top: 0;
+		margin-bottom: var(--space-1);
 	}
 	.pop[hidden] {
 		display: none;
@@ -377,7 +412,21 @@
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
+	/* Luoghi: due righe fisse (nome in grassetto, poi nome alternativo · provincia · regione), ciascuna troncata con i puntini */
+	.ellip .name {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.ellip .sub {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.n {
+		flex: none;
+		max-width: calc(var(--space-7) * 2);
 		text-align: right;
 		font-variant-numeric: tabular-nums;
 	}

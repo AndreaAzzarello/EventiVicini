@@ -45,7 +45,7 @@ test('da loggato, cambiare città sposta lista e mappa (regressione: il profilo 
 	await showMap(page);
 	await expectCenter(page, MODENA);
 
-	await choose(page, 'bologna', /^Bologna \(BO\)/);
+	await choose(page, 'bologna', /^Bologna Provincia di Bologna/);
 	await expect(placeButton(page, 'Bologna')).toBeVisible();
 	await expectCenter(page, BOLOGNA);
 	// Resta lì: l'effetto del profilo non deve riportarla a Modena.
@@ -172,7 +172,7 @@ test('indietro e avanti riportano luogo, lista e mappa', async ({ page }) => {
 	await showMap(page);
 	await choose(page, 'bolzano', /^Bolzano Bozen/);
 	await expectCenter(page, BOLZANO);
-	await choose(page, 'bologna', /^Bologna \(BO\)/);
+	await choose(page, 'bologna', /^Bologna Provincia di Bologna/);
 	await expectCenter(page, BOLOGNA);
 
 	await page.goBack();
@@ -222,13 +222,13 @@ test('città con eventi ma senza fonte comunale (Cesena, Bozen) è tra i luoghi,
 	await page.route('**/api/geocode*', (route) => route.abort()); // se la ricerca cadesse su Nominatim il test fallirebbe
 	await page.goto('/');
 	await searchBox(page).fill('cesena');
-	const option = page.getByRole('option', { name: /^Cesena \(FC\)/ });
+	const option = page.getByRole('option', { name: /^Cesena Provincia di Forlì-Cesena/ });
 	await expect(option).toContainText('1 evento');
 	await expect(option).not.toContainText('Pochi eventi');
 	await searchBox(page).fill('bozen');
 	await expect(page.getByRole('option', { name: /Bolzano/ })).toBeVisible();
 	await searchBox(page).fill('cesena');
-	await page.getByRole('option', { name: /^Cesena \(FC\)/ }).click();
+	await page.getByRole('option', { name: /^Cesena Provincia di Forlì-Cesena/ }).click();
 	await expect(page).toHaveURL(/luogo=cesena/);
 	await expect(placeButton(page, 'Cesena')).toBeVisible();
 });
@@ -326,6 +326,6 @@ test.describe('schermo stretto', () => {
 		await expect(page.locator('.summary')).toContainText(/eventi · entro \d+ km da/);
 		await placeButton(page, 'Modena').click();
 		await expect(searchBox(page)).toBeFocused();
-		await expect(page.getByRole('option', { name: /Modena/ })).toBeVisible(); // i più frequenti, senza scrivere
+		await expect(page.getByRole('option', { name: /^Modena/ })).toBeVisible(); // i più frequenti, senza scrivere
 	});
 });

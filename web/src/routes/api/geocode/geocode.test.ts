@@ -61,7 +61,7 @@ describe('/api/geocode: città della home (#101)', () => {
 		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(hits)));
 		const body = await ask('q=modena&kind=city');
 		expect(body).toHaveLength(1);
-		expect(body[0]).toMatchObject({ label: 'Modena (MO)', detail: 'Prov. MO · Emilia-Romagna', lat: 44.6459 });
+		expect(body[0]).toMatchObject({ label: 'Modena (MO)', detail: 'Provincia di Modena · Emilia-Romagna', lat: 44.6459 });
 		expect(body[0].place).not.toBeNull();
 	});
 	it('reverse: invariato, anche se il punto cade in un\'area ampia', async () => {

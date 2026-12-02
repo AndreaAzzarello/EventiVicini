@@ -174,7 +174,7 @@ test('filtri: la riga scorre in orizzontale con la sfumatura e non allarga la pa
 
 // Ricerca luoghi (#bug iPhone): il menu dei suggerimenti sta sopra il selettore sticky e resta nell'area visibile sopra la tastiera.
 // La tastiera di iOS non si prova qui: si simula riducendo il viewport (visualViewport.height) a menu aperto.
-for (const width of [320, 360]) {
+for (const width of [320, 360, 390]) {
 	test.describe(`suggerimenti a ${width} px`, () => {
 		test.use({ viewport: { width, height: 640 } });
 
