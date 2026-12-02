@@ -12,6 +12,7 @@
 	import { fmtNum } from '$lib/format';
 	import { imageFallback } from '$lib/imageFallback';
 	import { imageSources } from '$lib/images';
+	import { isPlainClick } from '$lib/eventPanel';
 	import { sheet } from '$lib/motion';
 	import CategoryArt from './CategoryArt.svelte';
 
@@ -24,6 +25,7 @@
 		onclose,
 		onzoom,
 		onlist,
+		onopen,
 		instant
 	}: {
 		group: Event[];
@@ -32,6 +34,8 @@
 		onclose: () => void;
 		onzoom: (e: Event) => void;
 		onlist: (e: Event) => void;
+		/** «Apri scheda» nella scheda sovrapposta della pagina; senza, il collegamento naviga. */
+		onopen?: (e: Event) => void;
 		/** true mentre la mappa si muove: la scheda entra e esce senza animazione. */
 		instant?: () => boolean;
 	} = $props();
@@ -94,7 +98,16 @@
 			<li class:muted={active.priceType === 'unknown'}><Ticket size={16} aria-hidden="true" /><span>{PRICE_TYPES[active.priceType]}</span></li>
 		</ul>
 		<div class="actions">
-			<a class="btn btn-primary btn-sm" href={eventPath(active)}>Apri scheda</a>
+			<a
+				class="btn btn-primary btn-sm"
+				href={eventPath(active)}
+				data-sveltekit-preload-data={onopen ? 'off' : undefined}
+				onclick={(ev) => {
+					if (!onopen || !isPlainClick(ev)) return;
+					ev.preventDefault();
+					onopen(active);
+				}}>Apri scheda</a
+			>
 			<button type="button" class="btn btn-sm" onclick={() => active && onzoom(active)}><ZoomIn size={16} aria-hidden="true" />Zoom qui</button>
 			<button type="button" class="btn btn-sm" onclick={() => active && onlist(active)}><ListIcon size={16} aria-hidden="true" />Vedi nella lista</button>
 		</div>

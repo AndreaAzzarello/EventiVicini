@@ -16,7 +16,9 @@
 		highlighted = null,
 		onhover,
 		onselect,
-		onlist
+		onlist,
+		onopen,
+		showRadius = true
 	}: {
 		events: Event[];
 		center: LatLng;
@@ -27,6 +29,10 @@
 		onselect?: (id: string | null) => void;
 		/** «Vedi nella lista»: il genitore porta alla card dell'evento. */
 		onlist?: (id: string) => void;
+		/** Apre l'evento nella scheda sovrapposta (genitore con shallow routing). Da 960 px un pin singolo la apre subito; sotto resta l'anteprima. */
+		onopen?: (id: string) => void;
+		/** false (pagina di una città): niente cerchio né punto di partenza, la vista si adatta ai pin. */
+		showRadius?: boolean;
 	} = $props();
 
 	/** Lato della cella di raggruppamento, in pixel: poco più di un pin. */
@@ -103,6 +109,14 @@
 		applyHighlight();
 	}
 
+	/** Da 960 px la scheda sta a fianco della mappa: un pin singolo la apre senza passare dall'anteprima. */
+	function pin(id: string) {
+		if (onopen && matchMedia('(min-width: 960px)').matches) {
+			if (sel) close();
+			onopen(id);
+		} else open([id], id);
+	}
+
 	function pick(id: string | null) {
 		if (sel) open(sel.group, id);
 	}
@@ -122,6 +136,15 @@
 	function zoomTo(e: Event) {
 		if (!map) return;
 		map.setView([e.lat, e.lng], Math.min(19, Math.max(map.getZoom() + 2, 16)), { animate: false });
+	}
+
+	/** Leaflet dà ai marker tabindex e role=button ma non l'attivazione da tastiera: Invio e Spazio fanno ciò che fa il clic. */
+	function activate(m: import('leaflet').Marker, fn: () => void) {
+		m.getElement()?.addEventListener('keydown', (e) => {
+			if (e.key !== 'Enter' && e.key !== ' ') return;
+			e.preventDefault();
+			fn();
+		});
 	}
 
 	/** Etichetta accessibile del marker (Leaflet gli dà già tabindex e role=button). */
@@ -166,7 +189,7 @@
 		mounted.forEach((x) => unmount(x));
 		mounted = [];
 		markers = {};
-		lib.circle([center.lat, center.lng], {
+		if (showRadius) lib.circle([center.lat, center.lng], {
 			radius: radiusKm * 1000,
 			color: cssVar('--accent'),
 			weight: 2,
@@ -174,7 +197,7 @@
 			fill: false,
 			interactive: false
 		}).addTo(layer);
-		lib.circleMarker([center.lat, center.lng], {
+		if (showRadius) lib.circleMarker([center.lat, center.lng], {
 			radius: 6,
 			color: cssVar('--surface'),
 			weight: 2,
@@ -188,22 +211,25 @@
 				const e = c.items[0];
 				markers[e.id] = lib
 					.marker([e.lat, e.lng], { icon: pinIcon(lib, e), title: e.title })
-					.on('click', () => open([e.id], e.id))
+					.on('click', () => pin(e.id))
 					.on('mouseover', () => onhover?.(e.id))
 					.on('mouseout', () => onhover?.(null))
 					.addTo(layer);
 				label(markers[e.id], `${e.title}, ${formatWhen(e.startTime, e.endTime)}`);
+				activate(markers[e.id], () => pin(e.id));
 				continue;
 			}
 			const bounds = lib.latLngBounds(c.items.map((i): [number, number] => [i.lat, i.lng]));
 			const samePlace = bounds.getNorthEast().equals(bounds.getSouthWest()) || zoom >= STACK_ZOOM;
+			const openCluster = () => {
+				if (samePlace) open(c.items.map((i) => i.id), null);
+				else m.fitBounds(bounds, { padding: [48, 48], maxZoom: STACK_ZOOM });
+			};
 			const marker = lib
 				.marker([c.lat, c.lng], { icon: clusterIcon(lib, c.items.length), title: `${c.items.length} eventi in quest'area` })
-				.on('click', () => {
-					if (samePlace) open(c.items.map((i) => i.id), null);
-					else m.fitBounds(bounds, { padding: [48, 48], maxZoom: STACK_ZOOM });
-				})
+				.on('click', openCluster)
 				.addTo(layer);
+			activate(marker, openCluster);
 			label(marker, `${c.items.length} eventi in quest'area: ${samePlace ? 'mostra elenco' : 'avvicina la mappa'}`);
 			for (const i of c.items) markers[i.id] = marker;
 		}
@@ -213,7 +239,7 @@
 	// Ridisegna quando cambiano eventi, centro o raggio.
 	$effect(() => {
 		if (!L || !map || !layer) return;
-		void [events, center, radiusKm];
+		void [events, center, radiusKm, showRadius];
 		// Senza animazione: Leaflet scarta un nuovo fitBounds mentre uno zoom è ancora in corso, e la mappa restava sulla vista vecchia.
 		fitting = true;
 		map.fitBounds(L.latLng(center.lat, center.lng).toBounds(radiusKm * 2000), { padding: [16, 16], animate: false });
@@ -247,7 +273,7 @@
 		data-selected={sel?.id ?? (sel ? 'gruppo' : undefined)}
 	></div>
 	{#if sel && groupEvents.length}
-		<MapSheet group={groupEvents} active={activeEvent} onpick={pick} onclose={() => close()} onzoom={zoomTo} onlist={(e) => onlist?.(e.id)} instant={() => moving} />
+		<MapSheet group={groupEvents} active={activeEvent} onpick={pick} onclose={() => close()} onzoom={zoomTo} onlist={(e) => onlist?.(e.id)} onopen={onopen ? (e) => onopen(e.id) : undefined} instant={() => moving} />
 	{/if}
 	{#if !L && !failed}<div class="skeleton cover" aria-hidden="true"></div>{/if}
 	{#if failed}<p class="cover fail">La mappa non si carica adesso. La lista funziona lo stesso.</p>{/if}

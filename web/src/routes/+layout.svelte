@@ -16,12 +16,13 @@
 	import Sun from '@lucide/svelte/icons/sun';
 	import User from '@lucide/svelte/icons/user';
 	import X from '@lucide/svelte/icons/x';
+	import EventPanel from '$lib/components/EventPanel.svelte';
 	import { favorites, session } from '$lib/session.svelte';
 	import { KEYS, readJson, writeJson } from '$lib/storage';
 	import { dismiss, pause, resume, toasts } from '$lib/toast.svelte';
 	import { MEDIA_NAME, shouldTransition, sourceFor } from '$lib/viewTransition';
 
-	let { children } = $props();
+	let { children, data } = $props();
 	let theme = $state<'light' | 'dark' | null>(null);
 
 	// Card → dettaglio: il riquadro della card si allarga nella testata (View Transitions, vedi DESIGN.md «Movimento»).
@@ -137,6 +138,8 @@
 		</p>
 	</div>
 </footer>
+
+<EventPanel contact={data.contact} />
 
 <div class="toasts" aria-live="polite" aria-atomic="false">
 	{#each toasts as t (t.id)}

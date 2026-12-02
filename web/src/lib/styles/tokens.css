@@ -29,12 +29,14 @@
 	--z-menu: 950; /* menu a tendina (suggerimenti della ricerca): sopra gli sticky della pagina, sotto l'header */
 	--z-header: 1000;
 	--z-sheet: 1100; /* scheda della mappa: vale dentro la mappa isolata */
+	--z-panel: 1200; /* scheda evento sovrapposta (EventPanel): sopra l'header solo su telefono */
 	--z-toast: 2000;
 
 	/* Larghezze dei contenitori */
 	--w-prose: 760px;
 	--w-page: 1200px;
 	--w-dialog: 480px;
+	--w-list: 380px; /* colonna della lista accanto alla mappa, da 1024 px */
 
 	/* Tipografia: due pesi, una scala */
 	--font-display: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
