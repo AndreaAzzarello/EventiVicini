@@ -7,7 +7,7 @@ const OUT = process.env.REVIEW_SHOTS;
 test.skip(!OUT, 'impostare REVIEW_SHOTS=<cartella>');
 test.use({ isMobile: false, hasTouch: false });
 
-for (const w of [320, 360, 390, 1280]) {
+for (const w of [320, 360, 390, 1280, 1600, 1920]) {
 	for (const theme of ['light', 'dark']) {
 		test(`sessione F ${w}px ${theme}`, async ({ page, context }) => {
 			const dir = `.review/${OUT}`;

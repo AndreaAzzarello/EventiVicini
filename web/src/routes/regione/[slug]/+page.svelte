@@ -32,7 +32,7 @@
 	path={page.url.pathname}
 />
 
-<div class="container narrow region">
+<div class="container narrow wide region">
 	<nav class="crumbs" aria-label="Percorso">
 		<a href="/">Eventi Vicini</a> <span aria-hidden="true">›</span>
 		<span aria-current="page">{data.name}</span>
@@ -67,9 +67,6 @@
 
 <style>
 	@media (min-width: 1024px) {
-		.region.narrow {
-			max-width: var(--w-page);
-		}
 		.cols {
 			display: grid;
 			grid-template-columns: var(--w-list) minmax(0, 1fr);

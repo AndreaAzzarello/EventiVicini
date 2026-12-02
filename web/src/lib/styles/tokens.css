@@ -35,6 +35,7 @@
 	/* Larghezze dei contenitori */
 	--w-prose: 760px;
 	--w-page: 1200px;
+	--w-wide: 1600px; /* home, città e regione da 1024 px: lista + mappa, centrati con margini uguali */
 	--w-dialog: 480px;
 	--w-list: 380px; /* colonna della lista accanto alla mappa, da 1024 px */
 

@@ -106,6 +106,12 @@ img {
 .narrow {
 	max-width: var(--w-prose);
 }
+/* Viste lista + mappa (home, città, regione): da 1024 px contenuto più largo, sempre centrato (header e footer inclusi) */
+@media (min-width: 1024px) {
+	.container.wide {
+		max-width: var(--w-wide);
+	}
+}
 
 .muted {
 	color: var(--muted);

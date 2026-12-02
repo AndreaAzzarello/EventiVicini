@@ -63,6 +63,8 @@
 		{ href: '/preferiti', label: 'Preferiti', icon: Heart }
 	] as const;
 	const active = (href: string) => page.url.pathname.startsWith(href);
+	// Lista + mappa: header e footer seguono la larghezza del contenuto (token --w-wide)
+	const wide = $derived(['/', '/citta/[slug]', '/regione/[slug]'].includes(page.route.id ?? ''));
 </script>
 
 <svelte:head>
@@ -77,7 +79,7 @@
 <a class="skip" href="#main">Vai al contenuto</a>
 
 <header class="site-header">
-	<div class="container bar">
+	<div class="container bar" class:wide>
 		<a class="brand" href="/" aria-label="Eventi Vicini, home">
 			<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
 				<path fill="var(--accent)" d="M16 2a11 11 0 0 0-11 11c0 8.2 11 17 11 17s11-8.8 11-17A11 11 0 0 0 16 2z" />
@@ -120,7 +122,7 @@
 </main>
 
 <footer class="site-footer">
-	<div class="container foot">
+	<div class="container foot" class:wide>
 		<div>
 			<p class="foot-brand">Eventi <em class="display-em">Vicini</em></p>
 			<p class="muted">L’agenda degli eventi vicino a te. Gratis, senza pubblicità e senza tracciamento.</p>

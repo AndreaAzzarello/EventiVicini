@@ -115,7 +115,8 @@
 		pointer-events: auto;
 		/* Da 960 px: pannello a destra, sotto l'header */
 		top: var(--space-3);
-		right: var(--space-3);
+		/* Oltre --w-wide il pannello segue il bordo destro del contenuto (stesso margine della mappa) */
+		right: max(var(--space-3), calc((100% - var(--w-wide)) / 2 + var(--space-3)));
 		bottom: var(--space-3);
 		width: min(var(--w-dialog), 40vw);
 		border: 1px solid var(--border);

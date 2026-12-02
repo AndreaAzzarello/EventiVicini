@@ -277,7 +277,7 @@
 	</ul>
 {/snippet}
 
-<div class="container home">
+<div class="container wide home">
 	<section class="intro" aria-labelledby="h1">
 		<h1 id="h1" class="display">Cosa succede <span class="display-em">vicino a te</span></h1>
 		{#if !needsPlace}

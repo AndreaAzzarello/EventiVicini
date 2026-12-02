@@ -123,7 +123,7 @@
 	path={data.pagina > 1 ? `${page.url.pathname}?pagina=${data.pagina}` : page.url.pathname}
 />
 
-<div class="container narrow city">
+<div class="container narrow wide city">
 	<nav class="crumbs" aria-label="Percorso">
 		<a href="/">Eventi Vicini</a> <span aria-hidden="true">›</span>
 		{#if data.regionSlug}<a href={`/regione/${data.regionSlug}`}>{data.region}</a> <span aria-hidden="true">›</span>
@@ -191,9 +191,6 @@
 <style>
 	/* Da 1024 px: lista in colonna stretta e mappa fissa accanto, come nella home */
 	@media (min-width: 1024px) {
-		.city.narrow {
-			max-width: var(--w-page);
-		}
 		.cols {
 			display: grid;
 			grid-template-columns: var(--w-list) minmax(0, 1fr);
