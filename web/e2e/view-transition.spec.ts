@@ -25,8 +25,15 @@ async function spy(page: Page) {
 	};
 }
 
+// Nelle liste di home e città la card apre la scheda sovrapposta (nessuna navigazione, quindi nessuna transizione): il passaggio
+// card → pagina vale dove il collegamento naviga davvero, come nei preferiti.
+async function seedFavorite(page: Page) {
+	await page.addInitScript(() => localStorage.setItem('ev:favorites', JSON.stringify(['seedJazz'])));
+}
+
 async function openFirstCard(page: Page) {
-	await page.goto('/?luogo=modena');
+	await seedFavorite(page);
+	await page.goto('/preferiti');
 	const link = page.locator('article.ev h3 a').first();
 	await expect(link).toBeVisible();
 	await link.click();
@@ -52,7 +59,9 @@ test('card → dettaglio: parte una sola transizione e il riquadro della card po
 });
 
 test('card → dettaglio: il gruppo ev-media si anima e dura al massimo 250 ms', async ({ page }) => {
-	await page.goto('/?luogo=modena');
+	await seedFavorite(page);
+	await page.goto('/preferiti');
+	await expect(page.locator('article.ev').first()).toBeVisible();
 	await page.evaluate(() => {
 		const w = window as unknown as { __g: Promise<number | null> };
 		const orig = document.startViewTransition.bind(document);
@@ -77,7 +86,8 @@ test('tasto indietro: nessuna nuova transizione, la lista torna', async ({ page 
 	await openFirstCard(page);
 	expect(await s.count()).toBe(1);
 	await page.goBack();
-	await expect(page.locator('article.ev').first()).toBeVisible();
+	await page.waitForURL(/\/preferiti/);
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	expect(await s.count()).toBe(1);
 });
 

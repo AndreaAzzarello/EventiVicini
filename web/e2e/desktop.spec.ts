@@ -1,11 +1,21 @@
 import { expect, test } from '@playwright/test';
-import { openMapSheet, openSuggestions, pickFirstEvent, suggestions, suggestionsOnTop } from './helpers';
+import { openSuggestions, pickFirstEvent, suggestions, suggestionsOnTop } from './helpers';
 
-test('mappa: i pin vicini fanno un cluster numerato e il tocco apre l’anteprima dell’evento', async ({ page }) => {
+test('mappa: i cluster si aprono a zoom e il tocco su un pin apre la scheda a fianco', async ({ page }) => {
 	await page.goto('/?luogo=modena');
-	const { sheet } = await openMapSheet(page);
-	await pickFirstEvent(sheet);
-	await expect(sheet.getByRole('link', { name: 'Apri scheda' })).toHaveAttribute('href', /\/eventi\//);
+	const map = page.getByRole('region', { name: 'Mappa degli eventi' });
+	const panel = page.getByTestId('event-panel');
+	await expect(map.locator('.ev-pin, .ev-cluster').first()).toBeVisible();
+	// un cluster avvicina la mappa; un pin singolo apre la scheda; più eventi nello stesso luogo aprono l'anteprima con l'elenco
+	for (let i = 0; i < 10 && !(await panel.isVisible()); i++) {
+		const sheet = page.getByTestId('map-sheet');
+		if (await sheet.isVisible()) await pickFirstEvent(sheet);
+		else await map.locator('.ev-pin, .ev-cluster').first().click();
+		await page.waitForTimeout(300);
+		if (await sheet.isVisible()) await sheet.getByRole('link', { name: 'Apri scheda' }).click().catch(() => {});
+	}
+	await expect(panel).toBeVisible();
+	await expect(page).toHaveURL(/\/eventi\//);
 });
 
 test('su desktop lista e mappa sono affiancate', async ({ page }) => {

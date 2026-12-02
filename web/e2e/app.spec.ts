@@ -27,7 +27,8 @@ test('ricerca e filtri in home', async ({ page }) => {
 
 test('dettaglio: SEO, calendario e condivisione', async ({ page, context }) => {
 	await page.goto('/');
-	await page.getByRole('link', { name: 'Jazz in Piazza Grande' }).click();
+	// il clic su una card apre la scheda sovrapposta (event-panel.spec.ts): la pagina intera è quella del link diretto
+	await page.goto((await page.getByRole('link', { name: 'Jazz in Piazza Grande' }).getAttribute('href'))!);
 	await expect(page).toHaveURL(/\/eventi\/jazz-in-piazza-grande-seedJazz$/);
 	await expect(page.getByRole('heading', { level: 1, name: 'Jazz in Piazza Grande' })).toBeVisible();
 	await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', /jazz-in-piazza-grande-seedJazz$/);
