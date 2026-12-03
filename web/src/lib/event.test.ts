@@ -242,6 +242,37 @@ describe('eventSource', () => {
 		});
 	});
 
+	it('i comuni con licenza CC BY nel registro la mostrano, con nome e link alla licenza', () => {
+		// hosts presenti in data/fonti-licenze.ts (fonti attive): uno scritto con www e uno senza
+		const withWww = 'https://www.comune.alberobello.ba.it/eventi/festa';
+		expect(eventSource({ source: 'scraper', sourceUrl: withWww })).toEqual({
+			text: 'Comune di Alberobello',
+			href: withWww,
+			license: { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/deed.it' }
+		});
+		const withoutWww = 'https://comune.alberobello.ba.it/eventi/festa';
+		expect(eventSource({ source: 'scraper', sourceUrl: withoutWww }).license?.text).toBe('CC BY 4.0');
+		const agordo = 'https://comune.agordo.bl.it/eventi/mostra';
+		expect(eventSource({ source: 'scraper', sourceUrl: agordo })).toEqual({
+			text: 'Comune di Agordo',
+			href: agordo,
+			license: { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/deed.it' }
+		});
+		const old = 'https://www.comune.pescia.pt.it/eventi/mostra';
+		expect(eventSource({ source: 'scraper', sourceUrl: old }).license).toEqual({
+			text: 'CC BY 3.0',
+			href: 'https://creativecommons.org/licenses/by/3.0/deed.it'
+		});
+	});
+
+	it('senza licenza nota nel registro il dettaglio non ne scrive una', () => {
+		// Modena: attiva ma con licenza «non-chiara»; host sconosciuto e host finto che contiene un host in tabella
+		expect(eventSource({ source: 'scraper', sourceUrl: 'https://www.comune.modena.it/eventi/x' }).license).toBeUndefined();
+		expect(eventSource({ source: 'scraper', sourceUrl: 'https://example.org/e/1' }).license).toBeUndefined();
+		expect(eventSource({ source: 'scraper', sourceUrl: 'https://comune.alberobello.ba.it.evil.example/e/1' }).license).toBeUndefined();
+		expect(eventSource({ source: 'user', sourceUrl: 'https://comune.alberobello.ba.it/e/1' }).license).toBeUndefined();
+	});
+
 	it('i comuni restano Comune di …, le proposte e gli eventi senza fonte hanno la loro dicitura', () => {
 		expect(eventSource({ source: 'scraper', sourceUrl: 'https://www.comune.san-giorgio.mo.it/e/1' }).text).toMatch(/^Comune di San/);
 		expect(eventSource({ source: 'user', sourceUrl: '' }).text).toBe('Segnalato da un utente e approvato dalla redazione');

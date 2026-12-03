@@ -2,6 +2,7 @@
 // I limiti coincidono con firebase/firestore.rules (validEventFields).
 
 import { romeParts, shortDate } from './dates';
+import { fontiLicenze } from './data/fonti-licenze';
 
 export const CATEGORIES = {
 	music: 'Musica',
@@ -212,7 +213,23 @@ export type SourceInfo = {
 export const USER_SOURCE_NOTE = 'segnalato da un utente e approvato dalla redazione';
 
 const CC_BY_4 = { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/deed.it' };
+const CC_BY_3 = { text: 'CC BY 3.0', href: 'https://creativecommons.org/licenses/by/3.0/deed.it' };
 const CC0 = { text: 'CC0', href: 'https://creativecommons.org/publicdomain/zero/1.0/deed.it' };
+
+/**
+ * Licenza dei contenuti delle fonti comunali attive, per host (senza www). Tabella generata dai CSV del registro
+ * (tools/importer/build_source_licenses.py, parità in fonti-licenze.test.ts): l'evento non porta un campo licenza.
+ * Host non in tabella o con licenza non nota: nessuna licenza, mai una supposta.
+ */
+let licenseByHost: Map<string, { text: string; href: string }> | undefined;
+function sourceLicense(host: string) {
+	if (!licenseByHost) {
+		licenseByHost = new Map();
+		for (const h of fontiLicenze['CC-BY-4.0']) licenseByHost.set(h, CC_BY_4);
+		for (const h of fontiLicenze['CC-BY-3.0']) licenseByHost.set(h, CC_BY_3);
+	}
+	return licenseByHost.get(host);
+}
 
 /** Fonte da mostrare nel dettaglio. Le fonti regionali sono citate col loro nome e la licenza dei dati: Open Data Hub (CC0) ed
  * Emilia Romagna Turismo, Calabria Straordinaria e Comune di Firenze (CC BY 4.0, con nome della fonte e URL dell'evento). */
@@ -231,7 +248,8 @@ export function eventSource(e: Pick<Event, 'source' | 'sourceUrl'>): SourceInfo 
 	if (host === 'destinationflorence.com') return { text: 'Comune di Firenze', href: e.sourceUrl, license: CC_BY_4 };
 	const m = /^comune\.([a-z-]+)\./.exec(host);
 	const name = m ? `Comune di ${m[1].split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')}` : host;
-	return { text: name, href: e.sourceUrl };
+	const license = sourceLicense(host);
+	return license ? { text: name, href: e.sourceUrl, license } : { text: name, href: e.sourceUrl };
 }
 
 /** Venditore del link d'acquisto, se è uno di quelli che nominiamo (oggi Ticketmaster): ne dipendono etichetta e nota. */

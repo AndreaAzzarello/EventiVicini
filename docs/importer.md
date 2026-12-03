@@ -244,6 +244,10 @@ Genera `web/src/lib/data/comuni.json` (tutti i comuni: nome, nome nell'altra lin
 
 `python licenses.py` verifica la licenza dei contenuti dei siti candidati (più Modena, Formigine, Sassuolo e Mirandola). Cerca le pagine di note legali e privacy, estrae la frase sulla licenza e scrive `reports/licenze_er.md`. Legge il `robots.txt` con `protego`, con 1 richiesta al secondo per sito. Aggiorna le colonne `licenza` e `note` dei CSV, mai `stato`; `--no-csv` non tocca i CSV. `--regione` limita a una regione. La nota comincia con `licenza[attivare|da|escludere]` (la raccomandazione) e, se il sito contiene "esclusiva proprietà" o "tutti i diritti riservati", con `conflitto`: `activate.py` legge questi marcatori. Le etichette `CC-BY-NC` e `CC-BY-ND` sono distinte. Le licenze "non chiara" o "non trovata" vanno lette a mano. Per tutti i comuni con un CMS: `python licenses.py --cms design_comuni_html --out reports/licenze_design_comuni.md` (non solo i candidati).
 
+### Licenza nel dettaglio: `build_source_licenses.py`
+
+Il dettaglio dell'evento nomina la licenza (obbligo CC-BY) leggendo l'host del `sourceUrl` in `web/src/lib/data/fonti-licenze.ts`, senza un campo nuovo nell'evento. Il file si genera dai CSV, solo per le fonti con `stato` = `attivo` e licenza `CC-BY-4.0` o `CC-BY-3.0`: `python build_source_licenses.py` da `tools/importer`. Dove la licenza è `non trovata` o `non-chiara` il sito non scrive nulla. Dopo ogni cambio di `stato` o `licenza` (per esempio con `activate.py`) rilancialo: `tests/test_source_licenses.py` e `fonti-licenze.test.ts` falliscono se il file è rimasto indietro.
+
 ### Attivazione automatica: `activate.py`
 
 Regola approvata, applicata a tutte le righe `da_verificare` e `candidato` (mai a `manuale`, `escluso` e `attivo`). Una riga diventa `attivo` **solo se**:
