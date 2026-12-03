@@ -22,6 +22,24 @@ test('anteprima: Apri scheda, Zoom qui e chiusura con Esc e focus di ritorno', a
 	await expect(map).not.toHaveAttribute('data-selected', /.+/);
 });
 
+test('anteprima: «Zoom qui» lascia il marker visibile sopra il pannello', async ({ page }) => {
+	await page.goto('/?luogo=modena&vista=mappa');
+	const { map, sheet } = await openMapSheet(page);
+	await pickFirstEvent(sheet);
+	const zoom = Number(await map.getAttribute('data-zoom'));
+	await sheet.getByRole('button', { name: 'Zoom qui' }).click();
+	await expect.poll(async () => Number(await map.getAttribute('data-zoom'))).toBeGreaterThan(zoom);
+	const marker = map.locator('.ev-marker-wrap.selected');
+	await expect(marker).toBeVisible();
+	const m = (await map.boundingBox())!;
+	const k = (await marker.boundingBox())!;
+	const s = (await sheet.boundingBox())!;
+	expect(k.y).toBeGreaterThanOrEqual(m.y - 1);
+	expect(k.y + k.height).toBeLessThanOrEqual(s.y + 1); // sopra il pannello
+	expect(k.x).toBeGreaterThanOrEqual(m.x - 1);
+	expect(k.x + k.width).toBeLessThanOrEqual(m.x + m.width + 1);
+});
+
 test('anteprima: pin da tastiera con etichetta, Invio apre e il focus va al titolo', async ({ page }) => {
 	await page.goto('/?luogo=modena&vista=mappa');
 	const map = page.getByRole('region', { name: 'Mappa degli eventi' });
