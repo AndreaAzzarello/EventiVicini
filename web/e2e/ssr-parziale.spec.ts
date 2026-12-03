@@ -133,6 +133,19 @@ test('/citta/torino con JavaScript: Mostra altri aggiunge card e a fine lista sp
 	await expect(page.getByRole('button', { name: /Mostra altri/ })).toHaveCount(0);
 });
 
+// #104/#105: la pagina rimanda la version dei dati con cui è stata disegnata (nel seed è l'hash di bundles/coverage),
+// così «Mostra altri» legge dalla cache la stessa lista dell'HTML; la risposta completa ha la cache breve delle API.
+test('/citta/torino: Mostra altri chiama /api/citta/torino?v=<version> con la cache delle API', async ({ page }) => {
+	await page.goto('/citta/torino');
+	await expect(page.locator('article')).toHaveCount(24);
+	const [res] = await Promise.all([
+		page.waitForResponse((r) => r.url().includes('/api/citta/torino')),
+		page.getByRole('button', { name: /Mostra altri/ }).click()
+	]);
+	expect(new URL(res.url()).searchParams.get('v')).toBeTruthy();
+	expect(res.headers()['cache-control']).toBe('public, max-age=60, s-maxage=300, stale-while-revalidate=600');
+});
+
 test('/citta/torino: un filtro riparte dall’inizio della lista filtrata (lista completa scaricata)', async ({ page }) => {
 	await page.goto('/citta/torino?gratis=1');
 	const free = await page.locator('article').count();

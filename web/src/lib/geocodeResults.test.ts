@@ -72,6 +72,49 @@ describe('shapeResults: città (home, #101)', () => {
 		const r = shapeResults([...MODENA, ...CITTANOVA], 'city', 'modena');
 		expect(r.every((x) => x.place !== null)).toBe(true);
 	});
+	// Casi che il filtro su place_rank (>= 16) non deve far sparire, e aree che deve scartare. Forma delle risposte reali sopra,
+	// coordinate arrotondate. Ranghi di Nominatim: comune amministrativo 16, town 18, village 19, hamlet 20, località e acque 22+.
+	const comune = (name: string, lat: string, lon: string, addresstype: string, place_rank: number, key: string): Hit => ({
+		lat, lon, name, display_name: `${name}, Modena, Emilia-Romagna, Italia`, addresstype, place_rank, address: { [key]: name, ...MO }
+	});
+	const FRASSINORO = comune('Frassinoro', '44.296', '10.573', 'village', 19, 'village');
+	const PAVULLO = comune('Pavullo nel Frignano', '44.334', '10.834', 'town', 18, 'town');
+	const FANANO = comune('Fanano', '44.207', '10.795', 'municipality', 16, 'municipality');
+	const RONCOSCAGLIA: Hit = {
+		lat: '44.237', lon: '10.790', name: 'Roncoscaglia', display_name: 'Roncoscaglia, Sestola, Modena, Emilia-Romagna, Italia',
+		addresstype: 'hamlet', place_rank: 20, address: { hamlet: 'Roncoscaglia', town: 'Sestola', ...MO }
+	};
+	/** Località senza comune nell'indirizzo (lago in Appennino): `place` è null ma il punto è valido. */
+	const LAGO: Hit = {
+		lat: '44.145', lon: '10.620', name: 'Lago Santo Modenese', display_name: 'Lago Santo Modenese, Modena, Emilia-Romagna, Italia',
+		addresstype: 'water', place_rank: 22, address: { water: 'Lago Santo Modenese', ...MO }
+	};
+	const REGIONE: Hit = { lat: '44.5', lon: '11.0', name: 'Emilia-Romagna', display_name: 'Emilia-Romagna, Italia', addresstype: 'state', place_rank: 8, address: { state: 'Emilia-Romagna', ...IT } };
+
+	it('i comuni piccoli restano: village (19), town (18) e comune amministrativo (16)', () => {
+		for (const [hit, label] of [[FRASSINORO, 'Frassinoro (MO)'], [PAVULLO, 'Pavullo nel Frignano (MO)'], [FANANO, 'Fanano (MO)']] as const) {
+			const r = shapeResults([hit], 'city', hit.name ?? '');
+			expect(r).toHaveLength(1);
+			expect(r[0]).toMatchObject({ label, detail: 'Provincia di Modena · Emilia-Romagna', lat: Number(hit.lat) });
+		}
+	});
+	it('la frazione (hamlet, 20) resta, collocata nel suo comune', () => {
+		const r = shapeResults([RONCOSCAGLIA], 'city', 'roncoscaglia');
+		expect(r).toHaveLength(1);
+		expect(r[0]).toMatchObject({ label: 'Sestola (MO)', lat: 44.237, lng: 10.79 });
+	});
+	it('una località senza comune (place null, rank 22) resta, con il nome dal display_name', () => {
+		const r = shapeResults([LAGO], 'city', 'lago santo');
+		expect(r).toHaveLength(1);
+		expect(r[0]).toMatchObject({ label: 'Lago Santo Modenese, Modena, Emilia-Romagna, Italia', place: null, lat: 44.145 });
+	});
+	it('provincia (12) e regione (8) spariscono anche mescolate ai comuni piccoli; l\'ordine di Nominatim resta', () => {
+		const r = shapeResults([MODENA[0], REGIONE, FRASSINORO, PAVULLO, FANANO], 'city', 'x');
+		expect(r.map((x) => x.label)).toEqual(['Frassinoro (MO)', 'Pavullo nel Frignano (MO)', 'Fanano (MO)']);
+	});
+	it('senza place_rank il risultato resta (Nominatim non lo dà sempre)', () => {
+		expect(shapeResults([{ ...FRASSINORO, place_rank: undefined }], 'city', 'frassinoro')).toHaveLength(1);
+	});
 	it('senza sigla di provincia la seconda riga è solo la regione; senza regione è vuota', () => {
 		const h = (address: Record<string, string>): Hit => ({ lat: '45', lon: '9', name: 'Xville', display_name: 'Xville, Italia', addresstype: 'town', place_rank: 16, address });
 		expect(shapeResults([h({ town: 'Xville', state: 'Lombardia' })], 'city', 'x')[0].detail).toBe('Lombardia');
