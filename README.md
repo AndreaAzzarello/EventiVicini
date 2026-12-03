@@ -15,33 +15,47 @@
 
 <p align="center"><a href="https://eventi-vicini.pages.dev"><b>→ Apri Eventi Vicini</b></a></p>
 
-Eventi Vicini è un'agenda **gratuita** degli eventi pubblici italiani: sagre, mostre, concerti, mercati, attività per bambini. Mostra cosa succede oggi, stasera e nel fine settimana nel tuo comune e intorno a te, in lista o su mappa. È pensata per chi cerca qualcosa da fare senza account, senza pubblicità e senza tracciamento. Gli eventi arrivano dai siti dei comuni, dai portali turistici regionali, da Ticketmaster (concerti e spettacoli) e dagli utenti, **ogni evento rimanda alla sua fonte**, e il progetto non costa nulla da mantenere (Firebase Spark, Cloudflare Pages gratuito).
+Eventi Vicini è un'agenda **gratuita** degli eventi pubblici italiani: sagre, mostre, concerti, mercati, attività per bambini. Mostra cosa succede oggi, stasera e nel fine settimana nel tuo comune e intorno a te, in lista o su mappa. È pensata per chi cerca qualcosa da fare senza account, senza pubblicità e senza cookie di profilazione. Gli eventi arrivano dai siti dei comuni, dai portali turistici regionali, da Ticketmaster (concerti e spettacoli) e dagli utenti, **ogni evento rimanda alla sua fonte**, e il progetto non costa nulla da mantenere (Firebase Spark, Cloudflare Pages gratuito).
 
-*In English: Eventi Vicini is a free agenda of public events across Italy (festivals, exhibitions, concerts, markets, kids' activities). It collects events daily from municipal websites and open data that allow reuse (CC-BY/CC0), shows them as a list or on a map, has no ads and no tracking, and always links back to the original source. SvelteKit on Cloudflare Pages, Firebase Firestore, a Python importer on GitHub Actions. Code under MIT; event data stays under each source's license.*
+*In English: Eventi Vicini is a free agenda of public events across Italy (festivals, exhibitions, concerts, markets, kids' activities). It collects events daily from municipal websites and open data that allow reuse (CC-BY/CC0), shows them as a list or on a map, has no ads and no profiling cookies, and always links back to the original source. SvelteKit on Cloudflare Pages, Firebase Firestore, a Python importer on GitHub Actions. Code under MIT; event data stays under each source's license.*
 
-**Indice:** [Screenshot](#screenshot) · [Funzioni](#funzioni) · [Come funziona](#come-funziona) · [Copertura](#copertura) · [Privacy](#privacy) · [Sviluppo](#sviluppo) · [Struttura](#struttura) · [Limiti noti](#limiti-noti) · [Sicurezza](#sicurezza) · [Crediti](#crediti) · [Licenza](#licenza)
+**Indice:** [Schermate](#schermate) · [Funzioni](#funzioni) · [Come funziona](#come-funziona) · [Copertura](#copertura) · [Privacy](#privacy) · [Sviluppo](#sviluppo) · [Struttura](#struttura) · [Limiti noti](#limiti-noti) · [Sicurezza](#sicurezza) · [Crediti](#crediti) · [Licenza](#licenza)
 
-<a id="screenshot"></a>
-## Screenshot
+<a id="schermate"></a>
+## Schermate
 
-Dati reali dal sito, Brescia, 30 ottobre 2026.
+Dati di prova dell'emulatore locale (seed), nessun dato reale. Le immagini seguono il tema chiaro o scuro di chi legge.
 
-| Tema chiaro | Tema scuro |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-desktop-scuro.png">
+  <img src="docs/screenshots/home-desktop-chiaro.png" alt="Home su desktop: a sinistra la lista degli eventi di Modena divisa per tempo, a destra la mappa con pin per categoria e gruppi numerati">
+</picture>
+
+| Scheda evento su desktop | Anteprima della mappa |
 |---|---|
-| <img src="docs/screenshots/home-desktop-chiaro.png" alt="Home desktop, tema chiaro: lista degli eventi di oggi a Brescia e mappa"> | <img src="docs/screenshots/home-desktop-scuro.png" alt="Home desktop, tema scuro"> |
-| <img src="docs/screenshots/mappa-mobile-chiaro.png" width="49%" alt="Mappa su mobile con cluster di eventi entro 25 km"> <img src="docs/screenshots/evento-mobile-chiaro.png" width="49%" alt="Dettaglio evento su mobile"> | <img src="docs/screenshots/mappa-mobile-scuro.png" width="49%" alt="Mappa su mobile, tema scuro"> <img src="docs/screenshots/evento-mobile-scuro.png" width="49%" alt="Dettaglio evento su mobile, tema scuro"> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scheda-desktop-scuro.png"><img src="docs/screenshots/scheda-desktop-chiaro.png" alt="La scheda dell'evento aperta come pannello a destra, sopra la mappa; la lista resta visibile"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/anteprima-mappa-desktop-scuro.png"><img src="docs/screenshots/anteprima-mappa-desktop-chiaro.png" alt="Anteprima ancorata a un gruppo di eventi sulla mappa, con freccia verso il segnaposto e l'elenco degli eventi"></picture> |
 
-<sub>Immagine del dettaglio evento: Comune di Brescia, [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.it), licenza dichiarata nelle [note legali](https://www.comune.brescia.it/it/legal_notices) del sito · [fonte](https://www.comune.brescia.it/it/eventi/la-vittoria-di-brescia-2517862-2517870-2518098-2518288-2518464-2518595-2518756-2518996-2519319-2519486-2519746-2520013).</sub>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/scheda-telefono-scuro.png">
+    <img src="docs/screenshots/scheda-telefono-chiaro.png" width="300" alt="Su telefono la scheda dell'evento sale dal basso e copre quasi tutto lo schermo">
+  </picture>
+</p>
 
 <a id="funzioni"></a>
 ## Funzioni
 
-- **Lista per tempo**: Oggi, Stasera, Prossimi giorni, Questo weekend, Più avanti, In corso (mostre e rassegne lunghe).
-- **Mappa** con pin per categoria, cluster e anteprima al tocco; lista e mappa sincronizzate.
-- **Ricerca unificata** di eventi e luoghi (tutti i circa 7.900 comuni italiani, anche senza eventi, con nomi bilingui e omonimi distinti dalla sigla), con il luogo nell'URL (link condivisibili) e filtri rapidi per categoria.
-- **Pagine per comune e per regione**, bilingue dove serve (Bolzano / Bozen).
-- **Preferiti e proposte** con account facoltativo (Google o link via email): puoi proporre un evento, che viene approvato prima di apparire.
-- **PWA installabile**, con pagina offline, tema chiaro e scuro, design system sobrio con carta calda e accento terracotta ([`DESIGN.md`](DESIGN.md)).
+- **Lista per tempo**: Oggi, Stasera, Prossimi giorni, Questo weekend, Più avanti, In corso (mostre e rassegne lunghe). Filtri di data (Oggi, Domani, Weekend, Prossimi 7 giorni, Scegli date), gratis, bambini e categorie, tutti nell'URL.
+- **Lista e mappa affiancate** da 1024 px in home, pagine città e regione: lista in una colonna da 380 px, mappa fissa accanto.
+- **Scheda evento sul posto**: un clic su una card apre l'evento senza lasciare lista e mappa. Da 960 px è un pannello a destra, su telefono un pannello che sale dal basso; «Indietro» la chiude. L'evento è già in memoria, quindi si apre senza richieste né letture in più. Il link diretto apre la pagina intera.
+- **Mappa** con pin pieni nel colore della categoria e gruppi numerati. Da 960 px l'anteprima di un pin o di un gruppo è ancorata al segnaposto, con una freccia; sotto resta il pannello in basso. Lista e mappa si evidenziano a vicenda e si usano anche da tastiera.
+- **Mappa dell'Italia** da 1024 px per scegliere il luogo: una bolla per regione con il numero di eventi, poi i comuni; la stessa mappa sta nella pagina di ogni regione.
+- **Ricerca unificata** di eventi e luoghi (tutti i circa 7.900 comuni italiani, anche senza eventi, con nomi bilingui). Gli omonimi si distinguono con una seconda riga con provincia e regione. Il luogo sta nell'URL, quindi i link si condividono.
+- **Questo weekend**: nella home senza luogo, una fascia con eventi del fine settimana in regioni diverse.
+- **Pagine per comune e per regione**, bilingui dove serve (Bolzano / Bozen).
+- **Preferiti, proposte e segnalazioni** con account facoltativo (Google o link via email): puoi proporre un evento, anche trovato sui social, che viene approvato prima di apparire, e segnalare un evento sbagliato.
+- **PWA installabile**, con pagina offline.
+- **Aspetto**: tema chiaro e scuro, fondo carta calda (notte calda nel tema scuro), superfici a gradini, un solo accento terracotta, un colore per categoria sempre affiancato da icona e nome. Movimento sobrio, che rispetta la riduzione del movimento del sistema. Contrasto WCAG AA verificato in automatico nei due temi. Regole in [`DESIGN.md`](DESIGN.md), scelte in [`docs/adr/`](docs/adr/).
 - **Fonti sempre citate**: ogni evento ha il link alla pagina originale.
 
 <a id="come-funziona"></a>
@@ -61,34 +75,36 @@ flowchart LR
 2. A fine import scrive i **bundle**: liste precalcolate per cella geografica e per città, così la webapp legge poche decine di documenti invece di fare una query per visita.
 3. La **webapp** (`web/`) fa SSR su un Worker Cloudflare, legge Firestore via REST (niente Admin SDK) e usa cache a due livelli. Il Firebase SDK nel browser si carica solo per login, preferiti e proposte.
 
-Dettagli: [architettura](docs/architettura.md) · [importer](docs/importer.md) · [quote e letture Firestore](docs/quote-firestore.md).
+**Stack:** SvelteKit su Cloudflare Pages (SSR nel Worker, lettura di Firestore via REST) · Firebase sul piano gratuito Spark (Auth e Firestore) · importer Python su GitHub Actions, avviato ogni mattina da un Cron Trigger di Cloudflare · mappe Leaflet con tile OpenStreetMap.
+
+Dettagli: [architettura](docs/architettura.md) · [importer](docs/importer.md) · [quote e letture Firestore](docs/quote-firestore.md) · [decisioni (ADR)](docs/adr/).
 
 <a id="copertura"></a>
 ## Copertura
 
-Dal registro delle fonti, stato al **29 ottobre 2026**: **20 regioni**, circa **7.900 comuni** censiti (ISTAT / IndicePA), **921 con una fonte attiva** (802 Design Comuni HTML, 112 WordPress, 6 Plone, 1 Open Data Hub). Il dry-run di fine ottobre contava circa **4.000 eventi** su un orizzonte di 45-60 giorni; i numeri variano con la stagione (a ottobre molti comuni del Sud pubblicano pochi eventi).
+Dal registro delle fonti, stato al **3 dicembre 2026**: **20 regioni**, circa **7.900 comuni** censiti (ISTAT / IndicePA), **1.150 con una fonte attiva** (1.024 Design Comuni HTML, 119 WordPress, 6 Plone, 1 Open Data Hub). A questi si aggiungono le fonti regionali e nazionali elencate nei [crediti](#crediti). Il dry-run di fine ottobre contava circa **4.000 eventi** su un orizzonte di 45-60 giorni; i numeri variano con la stagione (a ottobre molti comuni del Sud pubblicano pochi eventi).
 
 | Regione | Comuni | Fonti attive | | Regione | Comuni | Fonti attive |
 |---|---:|---:|---|---|---:|---:|
-| Lombardia | 1.502 | 255 | | Liguria | 234 | 16 |
-| Veneto | 560 | 157 | | Friuli-V. Giulia | 215 | 12 |
-| Piemonte | 1.180 | 111 | | Lazio | 378 | 19 |
-| Emilia-Romagna | 330 | 66 | | Sardegna | 377 | 27 |
-| Trentino-Alto Adige | 282 | 86 | | Sicilia | 391 | 19 |
-| Toscana | 273 | 54 | | Campania | 550 | 13 |
-| Marche | 225 | 25 | | Calabria | 404 | 10 |
-| Valle d'Aosta | 74 | 13 | | Abruzzo | 305 | 10 |
-| Umbria | 92 | 11 | | Puglia | 257 | 9 |
-| Basilicata | 131 | 6 | | Molise | 136 | 2 |
+| Lombardia | 1.502 | 311 | | Sardegna | 377 | 39 |
+| Veneto | 560 | 177 | | Sicilia | 391 | 29 |
+| Piemonte | 1.180 | 143 | | Campania | 550 | 27 |
+| Trentino-Alto Adige | 283 | 91 | | Lazio | 378 | 26 |
+| Emilia-Romagna | 330 | 76 | | Liguria | 234 | 23 |
+| Toscana | 273 | 66 | | Abruzzo | 305 | 19 |
+| Marche | 225 | 39 | | Valle d'Aosta | 74 | 17 |
+| Friuli-V. Giulia | 215 | 16 | | Puglia | 257 | 14 |
+| Umbria | 92 | 12 | | Calabria | 404 | 12 |
+| Basilicata | 131 | 11 | | Molise | 136 | 2 |
 
-Fonti: `tools/importer/sources/*.csv` (conteggio delle righe `attivo`) e i report in [`tools/importer/reports/`](tools/importer/reports/).
+Fonti: `tools/importer/sources/*.csv` (conteggio delle righe con stato `attivo`) e i report in [`tools/importer/reports/`](tools/importer/reports/).
 
 **Come si scelgono le fonti.** Una fonte diventa attiva solo se: esiste un adapter per il suo CMS; la licenza dei **contenuti** è CC0 o CC-BY (mai NC, ND, SA, «tutti i diritti riservati» sui contenuti); il `robots.txt` consente i percorsi usati; un dry-run produce almeno un evento futuro valido con coordinate coerenti. Il resto resta `da_verificare` o `escluso`, con il motivo in `note`. L'importer fa una richiesta al secondo per sito, con User-Agent identificativo, e ogni evento mostra e linka la fonte. Procedura completa in [docs/importer.md](docs/importer.md). Per proporre un comune: [CONTRIBUTING.md](CONTRIBUTING.md#proporre-una-nuova-fonte-comunale).
 
 <a id="privacy"></a>
 ## Privacy
 
-Nessun analytics, nessun pixel, nessun cookie di profilazione, nessun banner. Preferiti, posizione e tema stanno nel `localStorage` del dispositivo; l'account è facoltativo (età minima 14 anni). La posizione, se la concedi, non finisce nell'URL né nel profilo. Dettagli nella pagina [/privacy](https://eventi-vicini.pages.dev/privacy).
+Nessun pixel, nessun cookie di profilazione, nessun banner. Le uniche statistiche possibili sono aggregate e senza cookie (Cloudflare Web Analytics); la pagina [/cookie](https://eventi-vicini.pages.dev/cookie) dice se sono attive. Preferiti, posizione e tema stanno nel `localStorage` del dispositivo; l'account è facoltativo (età minima 14 anni). La posizione, se la concedi, non finisce nell'URL né nel profilo. Dettagli nella pagina [/privacy](https://eventi-vicini.pages.dev/privacy).
 
 <a id="sviluppo"></a>
 ## Sviluppo
@@ -113,6 +129,14 @@ python -m pytest -q tests                              # da tools/importer/
 python run.py --dry-run --regione veneto               # importer, senza scrivere
 ```
 
+Le schermate di questo README si rigenerano dal seed degli emulatori, da `web/`:
+
+```powershell
+$env:README_SHOTS = '1'
+node ../firebase/node_modules/firebase-tools/lib/bin/firebase.js emulators:exec --config ../firebase/firebase.json --project demo-eventi --only auth,firestore "npx playwright test e2e/readme-shots.spec.ts --project=mobile"
+Remove-Item Env:README_SHOTS
+```
+
 Guide complete: [sviluppo, test e deploy](docs/sviluppo.md) · [importer](docs/importer.md) · [architettura e Firebase](docs/architettura.md) · [design system](DESIGN.md).
 
 <a id="struttura"></a>
@@ -124,7 +148,7 @@ Guide complete: [sviluppo, test e deploy](docs/sviluppo.md) · [importer](docs/i
 | `firebase/` | Regole e indici Firestore, test delle regole |
 | `tools/importer/` | Importer Python, adapter, registro fonti (`sources/*.csv`), report |
 | `.github/workflows/` | CI, import giornaliero, ricontrollo settimanale delle fonti |
-| `docs/` | Documentazione tecnica, brand kit, screenshot |
+| `docs/` | Documentazione tecnica, decisioni (`adr/`), brand kit, schermate |
 
 <a id="limiti-noti"></a>
 ## Limiti noti
@@ -133,7 +157,7 @@ Guide complete: [sviluppo, test e deploy](docs/sviluppo.md) · [importer](docs/i
 - Le tile pubbliche di OpenStreetMap non sono adatte a traffico intenso; con molto traffico serve un altro provider.
 - Cache e rate limit verso Nominatim valgono per isolate del Worker, non globalmente.
 - Nessun adapter per Drupal, Joomla, Halley, Maggioli: quei comuni restano `da_verificare`.
-- La ricerca testuale non guarda la descrizione degli eventi.
+- La ricerca testuale guarda titolo, luogo, indirizzo e comune, non la descrizione: le liste precalcolate non la contengono.
 
 Elenco completo in [docs/importer.md](docs/importer.md) e [docs/quote-firestore.md](docs/quote-firestore.md).
 
