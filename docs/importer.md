@@ -316,8 +316,8 @@ L'interfaccia è in `adapters/base.py`, un `Protocol` con gli attributi `name`, 
 
 Passi:
 
-1. Crea `adapters/<cms>.py` con una classe che implementa l'interfaccia. Imposta `id` (ad esempio `mapping.event_id(sourceUrl)`): `run.py` lo richiede. La docstring di `base.py` dice "senza id", ma `write()` usa `ev["id"]`.
-2. In `adapters/__init__.py`, in `load_sources()`, aggiungi un ramo per il valore `cms` del CSV, oltre a quello di `plone`, e il nome in `CMS_ADAPTERS` (lo legge anche `activate.py`).
+1. Crea `adapters/<cms>.py` con una classe che implementa l'interfaccia ed eredita `RowSource` (`adapters/base.py`). Imposta `id` (ad esempio `mapping.event_id(sourceUrl)`): `run.py` lo richiede. La docstring di `base.py` dice "senza id", ma `write()` usa `ev["id"]`.
+2. In `adapters/__init__.py` aggiungi il valore `cms` del CSV e la classe in `CMS_ADAPTERS` (lo legge anche `activate.py`): `load_sources()` costruisce l'adapter con `cls.from_row(riga, **campi_comuni)`. Se servono altre colonne del CSV (come `url_eventi` per `design_comuni_html`), sovrascrivi `from_row` nella classe: niente `if` in `load_sources()`.
 3. Scrivi un test con una fixture salvata, in `tests/`.
 
 `mapping.to_event()` è specifico per il formato Plone. Un nuovo adapter non lo riusa: produce il suo dict. Geocoding, località, geohash, deduplica e scrittura restano in `run.py`.

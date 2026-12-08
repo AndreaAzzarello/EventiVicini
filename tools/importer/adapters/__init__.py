@@ -1,6 +1,7 @@
 """Fonti attive, lette da sources/<regione>.csv (righe con stato "attivo"). Vedi README, sezione Importer.
 
-Aggiungere un CMS: una classe con l'interfaccia di adapters/base.py e un ramo in load_sources().
+Aggiungere un CMS: una classe con l'interfaccia di adapters/base.py (erediti RowSource) registrata in CMS_ADAPTERS; se servono
+altre colonne del CSV oltre ai campi comuni, sovrascrivi `from_row` (vedi DesignComuniHtmlAdapter e url_eventi).
 """
 
 from __future__ import annotations
@@ -40,9 +41,8 @@ def load_sources(rows: list[dict] | None = None) -> dict[str, Adapter]:
                         r["comune"], r["cms"], ", ".join(CMS_ADAPTERS))
             continue
         name = slugify(r["comune"])
-        extra = {"url_eventi": r["url_eventi"]} if cls is DesignComuniHtmlAdapter else {}
-        out[name] = cls(name, base_url(r["sito"]), r["comune"], r["provincia"], r["regione"],
-                        PROVINCES.get(r["provincia"], ("", None))[1], **extra)
+        out[name] = cls.from_row(r, name=name, base=base_url(r["sito"]), city=r["comune"], province=r["provincia"],
+                                 region=r["regione"], viewbox=PROVINCES.get(r["provincia"], ("", None))[1])
     if os.environ.get("TICKETMASTER_API_KEY"):  # senza chiave la fonte non esiste: né CI né test cambiano
         for region in sorted({a.region for a in out.values()}, key=slugify):
             name = f"ticketmaster-{slugify(region)}"

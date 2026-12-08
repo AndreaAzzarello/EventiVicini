@@ -28,6 +28,8 @@ from relevance import is_season
 from mapping import (KIDS_RE, LONG_RUNNING_DAYS, ROME, category_from_title, event_id, geocode_queries, html_to_text,
                      map_price, parse_hours, shorten, too_long)
 
+from .base import RowSource
+
 log = logging.getLogger("importer")
 
 MAX_DETAILS = 40  # dettagli scaricati per comune a ogni import
@@ -366,7 +368,7 @@ def _dal_al(tree: LexborHTMLParser, today: date) -> tuple[date, date] | None:
 # --- adapter ----------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
-class DesignComuniHtmlAdapter:
+class DesignComuniHtmlAdapter(RowSource):
     name: str
     base: str
     city: str
@@ -377,6 +379,11 @@ class DesignComuniHtmlAdapter:
     max_pages: int = 5
     max_details: int = MAX_DETAILS
     fetcher: Fetcher | None = field(default=None, compare=False)  # solo per i test
+
+    @classmethod
+    def from_row(cls, row: dict, **common) -> "DesignComuniHtmlAdapter":
+        """Oltre ai campi comuni, la pagina eventi indicata nel registro."""
+        return cls(**common, url_eventi=row["url_eventi"])
     memo: detailmemo.DetailMemo | None = field(default=None, compare=False)  # solo per i test; di norma detailmemo.shared()
 
     # -- rete

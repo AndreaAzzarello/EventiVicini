@@ -4,9 +4,20 @@ registrata in adapters/__init__.py. run.py pensa a geocoding, località, geohash
 from __future__ import annotations
 
 from datetime import datetime
-from typing import ClassVar, Iterable, Protocol
+from typing import ClassVar, Iterable, Protocol, Self
 
 import httpx
+
+
+class RowSource:
+    """Base degli adapter che nascono da una riga del registro (CMS_ADAPTERS in adapters/__init__.py).
+
+    load_sources() prepara i campi comuni (name, base, city, province, region, viewbox) e chiama `cls.from_row(row, **common)`.
+    Un adapter che usa altre colonne del CSV (per esempio url_eventi) sovrascrive from_row; gli altri non fanno nulla."""
+
+    @classmethod
+    def from_row(cls, row: dict, **common) -> Self:
+        return cls(**common)  # type: ignore[call-arg]
 
 
 class Adapter(Protocol):
