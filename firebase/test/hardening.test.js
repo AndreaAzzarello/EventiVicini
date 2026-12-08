@@ -68,7 +68,7 @@ const OK = {
 };
 
 describe('eventi: matrice URL (solo admin scrive)', () => {
-  for (const field of ['imageUrl', 'ticketUrl']) {
+  for (const field of ['imageUrl', 'ticketUrl', 'infoUrl']) { // infoUrl: sito dell'organizzatore (#74), stessa regola optUrl
     for (const [name, v] of Object.entries(BAD)) {
       it(`${field} ${name} rifiutato`, async () => {
         await assertFails(setDoc(doc(db('adm', ADMIN), 'events', 'n1'), { ...event({ [field]: v }), source: 'manual' }));
@@ -96,6 +96,9 @@ describe('proposte: matrice URL (imageUrl, ticketUrl, sourceUrl)', () => {
   it('sourceUrl delle proposte: solo https (diverso da imageUrl e ticketUrl)', async () => {
     await assertFails(submit(db('alice'), 'alice', 's1', { sourceUrl: 'http://example.org/post' }));
     await assertSucceeds(submit(db('alice'), 'alice', 's2', { sourceUrl: 'https://example.org/post' }));
+  });
+  it('infoUrl non è un campo delle proposte: lo scrive solo l\'importer sugli eventi (#74)', async () => {
+    await assertFails(submit(db('alice'), 'alice', 's5', { infoUrl: 'https://example.org/organizzatore' }));
   });
   it('imageUrl e ticketUrl in http: le regole li ammettono (la difesa è nel client e in lettura)', async () => {
     await assertSucceeds(submit(db('alice'), 'alice', 's3', { imageUrl: 'http://example.org/a.png', ticketUrl: 'http://example.org/t' }));
