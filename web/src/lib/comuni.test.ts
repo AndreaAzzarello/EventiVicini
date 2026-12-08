@@ -14,6 +14,14 @@ describe('normalizzazione', () => {
 		expect(fold('Castel-San  Pietro')).toBe('castel san pietro');
 		expect(fold('FORLÌ')).toBe('forli');
 	});
+	it('fold: apostrofi tipografici, accento acuto, spazi ripetuti e testo vuoto', () => {
+		expect(fold('L’Aquila')).toBe('l aquila');
+		expect(fold('Sant´Agata')).toBe('sant agata');
+		expect(fold('Sant`Agata')).toBe('sant agata');
+		expect(fold('  a   b  ')).toBe('a b');
+		expect(fold('   ')).toBe('');
+		expect(fold('')).toBe('');
+	});
 	it('San, Santa, Sant, SS e "S." sono la stessa cosa', () => {
 		for (const t of ['san giovanni', 'santa giovanni', 'sant giovanni', 'ss giovanni', 's giovanni']) expect(shorten(t)).toBe('s giovanni');
 		expect(shorten('sandro')).toBe('sandro');
