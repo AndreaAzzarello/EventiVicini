@@ -3,6 +3,7 @@
 
 import { romeParts, shortDate } from './dates';
 import { fontiLicenze } from './data/fonti-licenze';
+import { slugify } from './text';
 
 export const CATEGORIES = {
 	music: 'Musica',
@@ -184,16 +185,8 @@ export const isFree = (e: Pick<Event, 'priceType'>) => e.priceType === 'free';
 export const isForKids = (e: Pick<Event, 'category' | 'tags'>) =>
 	e.category === 'kids' || e.tags.includes('kids') || e.tags.includes('family');
 
-export function slugify(s: string): string {
-	return s
-		.normalize('NFD')
-		.replace(/[̀-ͯ]/g, '')
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '')
-		.slice(0, 70)
-		.replace(/-+$/, '');
-}
+// `slugify` vive in text.ts; si riesporta da qui perché rotte e test la importano da `event`.
+export { slugify };
 
 /** /eventi/titolo-dell-evento-<id>: l'id sta dopo l'ultimo "-" (gli id Firestore non ne contengono). */
 export const eventPath = (e: Pick<Event, 'id' | 'title'>) =>

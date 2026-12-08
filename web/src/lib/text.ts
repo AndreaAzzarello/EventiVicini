@@ -10,3 +10,12 @@ export const fold = (s: string) =>
 		.replace(/['’`´.-]/g, ' ')
 		.replace(/\s+/g, ' ')
 		.trim();
+
+/** Per URL e chiavi: solo a-z, 0-9 e trattini, al massimo 70 caratteri. Allineata a `slugify` di tools/importer/geo.py sui casi di docs/schema/parity.json (test di parità, #18). */
+export function slugify(s: string): string {
+	return deaccent(s)
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '')
+		.slice(0, 70)
+		.replace(/-+$/, '');
+}

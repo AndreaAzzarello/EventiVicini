@@ -1,7 +1,7 @@
 // Luoghi: ranking sui comuni/regioni coperti e (de)serializzazione nell'URL della home (la normalizzazione `fold` è in text.ts).
 // Puro e senza dipendenze dal browser: lo usano la ricerca, la load server e i test.
 import { comunePlace as datasetPlace, fold, foldedScore, scoreComune, shorten, type Comune } from './comuni';
-import { slugify } from './event';
+import { slugify } from './text';
 import { placeLine } from './province';
 import { filterToParams, type Filter } from './filters';
 import { DEFAULT_RADIUS_KM, distanceKm, RADII_KM, type ChosenPlace, type LatLng } from './geo';

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deaccent, fold } from './text';
+import { deaccent, fold, slugify } from './text';
 
 describe('deaccent', () => {
 	it("toglie gli accenti e abbassa le maiuscole, lasciando il resto com'è", () => {
@@ -15,5 +15,12 @@ describe('fold', () => {
 		expect(fold("Reggio nell'Emilia")).toBe('reggio nell emilia');
 		expect(fold('  Emilia-Romagna ')).toBe('emilia romagna');
 		expect(fold('S.Giovanni')).toBe('s giovanni');
+	});
+});
+
+describe('slugify', () => {
+	it('è deaccent più solo a-z, 0-9 e trattini', () => {
+		expect(slugify("Sagra dell'Uva & Città")).toBe('sagra-dell-uva-citta');
+		expect(slugify('  --  ')).toBe('');
 	});
 });
