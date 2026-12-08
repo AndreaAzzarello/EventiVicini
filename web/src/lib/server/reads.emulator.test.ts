@@ -56,7 +56,8 @@ const ROUTES: { label: string; run: Run; maxReads: number; maxRequests: number; 
 	{
 		label: '/ (senza luogo)',
 		run: async () => (await import('../../routes/+page.server')).load(ev('/') as never),
-		maxReads: 2, maxRequests: 1, maxWorst: 2
+		// 2 richieste: copertura + bundle «weekend» (fascia «Questo weekend», #110). Le letture restano 2.
+		maxReads: 2, maxRequests: 2, maxWorst: 2
 	},
 	{
 		label: '/?luogo=modena',
@@ -167,6 +168,41 @@ describe.skipIf(!HOST)('letture per rotta (emulatore)', () => {
 		await home(ev('/?luogo=modena') as never);
 		await api(ev(`/api/events?lat=${lat}&lng=${lng}&r=${km - 4}`) as never);
 		expect(stats.requests).toBe(0);
+	});
+
+	// Audit run-2 (#14, esito 1): chi varia le chiavi a ogni richiesta aggira la cache. Qui si misura quanto costa, senza
+	// resetModules tra una chiamata e l'altra: le letture si sommano, e solo la ripetizione identica è gratis.
+	const fakeIds = (prefix: string) => Array.from({ length: 25 }, (_, i) => `${prefix}${i}`).join(',');
+
+	it('/api/events?ids con insiemi sempre diversi: 25 letture a richiesta, la ripetizione identica 0', async () => {
+		vi.resetModules();
+		const api = (await import('../../routes/api/events/+server')).GET;
+		stats = { reads: 0, requests: 0, worst: 0 };
+		await api(ev(`/api/events?ids=${fakeIds('aaa')}`) as never);
+		await api(ev(`/api/events?ids=${fakeIds('bbb')}`) as never);
+		expect(stats.requests, 'richieste a Firestore').toBe(2);
+		expect(stats.reads, 'letture: 25 + 25').toBe(50);
+		await api(ev(`/api/events?ids=${fakeIds('aaa')}`) as never);
+		expect(stats.requests, 'stesso insieme: dalla cache').toBe(2);
+	});
+
+	it('/api/events?ids con 26 id: 400 e nessuna richiesta a Firestore', async () => {
+		vi.resetModules();
+		const api = (await import('../../routes/api/events/+server')).GET;
+		stats = { reads: 0, requests: 0, worst: 0 };
+		await expect(api(ev(`/api/events?ids=${fakeIds('ccc')},ccc25`) as never)).rejects.toMatchObject({ status: 400 });
+		expect(stats.requests).toBe(0);
+	});
+
+	it('/eventi/<id inesistente>: una lettura, la ripetizione 0 (anche il «non trovato» sta in cache)', async () => {
+		vi.resetModules();
+		const load = (await import('../../routes/eventi/[slug]/+page.server')).load;
+		const slug = 'evento-che-non-esiste-zzzNonEsiste1';
+		stats = { reads: 0, requests: 0, worst: 0 };
+		await expect(load({ ...ev(`/eventi/${slug}`), params: { slug } } as never)).rejects.toMatchObject({ status: 404 });
+		expect(stats.reads).toBe(1);
+		await expect(load({ ...ev(`/eventi/${slug}`), params: { slug } } as never)).rejects.toMatchObject({ status: 404 });
+		expect(stats.requests, 'ripetizione: dalla cache').toBe(1);
 	});
 
 	it('senza bundle (prima del primo import) ripiega sulle query e la home funziona', async () => {
