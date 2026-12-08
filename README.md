@@ -77,7 +77,7 @@ flowchart LR
 
 **Stack:** SvelteKit su Cloudflare Pages (SSR nel Worker, lettura di Firestore via REST) · Firebase sul piano gratuito Spark (Auth e Firestore) · importer Python su GitHub Actions, avviato ogni mattina da un Cron Trigger di Cloudflare · mappe Leaflet con tile OpenStreetMap.
 
-Dettagli: [architettura](docs/architettura.md) · [importer](docs/importer.md) · [quote e letture Firestore](docs/quote-firestore.md) · [decisioni (ADR)](docs/adr/).
+Dettagli: [architettura](docs/architettura.md) · [importer](docs/importer.md) · [quote e letture Firestore](docs/quote-firestore.md) · [flusso dell'app](docs/flusso-app.md) · [schema dei dati](docs/schema-dati.md) · [decisioni (ADR)](docs/adr/).
 
 <a id="copertura"></a>
 ## Copertura
