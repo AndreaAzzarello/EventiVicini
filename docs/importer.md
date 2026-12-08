@@ -92,7 +92,7 @@ python seed_demo.py
 
 - Esecuzione ogni giorno alle **08:17 UTC**, cioè 09:17 in Italia con l'ora solare e 10:17 con l'ora legale (senza `timezone`). L'avvio puntuale è il Cron Trigger di un Worker Cloudflare gratuito (`scheduler/`, `17 8 * * *`) che lancia il workflow con `workflow_dispatch` e `auto=true`; il cron di GitHub (`17 10 * * *`) è una riserva e un job `guard` salta l'avvio se l'import completo di oggi è già partito (vedi `scheduler/README.md`). Va dopo il reset della quota Firestore (mezzanotte del Pacifico = 07:00 o 08:00 UTC, 08:00/09:00 in Italia): così l'import non intacca le letture del giorno prima.
 - Avvio manuale: **Actions → Import eventi → Run workflow**, con le opzioni `dry_run` e `regione` (slug, per esempio `lombardia`).
-- Job `plan`: gira `pytest` e `ci_report.py matrix`, che elenca le regioni con almeno una fonte attiva e divide le soglie di quota tra i job.
+- Job `plan`: gira `pytest` (escluso il test di parità della tabella licenze, bloccante solo in CI) e `ci_report.py matrix`, che elenca le regioni con almeno una fonte attiva e divide le soglie di quota tra i job.
 - Job `import`: **una matrice per regione**, 4 in parallelo (`max-parallel: 4`), timeout 330 minuti (limite GitHub 360). Ogni job ha `NOMINATIM_INTERVAL=4`, cioè 0,25 richieste al secondo: quattro job insieme restano a 1 richiesta al secondo in tutto, come chiede la policy di Nominatim. `geocache.json` e `.httpcache` sono salvati con `actions/cache` **per regione** (chiave `importer-<regione>-<run>`).
 - Job `cleanup`: gira dopo gli import, anche se una regione è fallita, ed esegue `cleanup.py`.
 - Un solo riepilogo in `GITHUB_STEP_SUMMARY` (job `cleanup`): eventi per regione, letture, scritture, invariati, richieste di geocoding, e le quote Spark usate.
@@ -246,7 +246,7 @@ Genera `web/src/lib/data/comuni.json` (tutti i comuni: nome, nome nell'altra lin
 
 ### Licenza nel dettaglio: `build_source_licenses.py`
 
-Il dettaglio dell'evento nomina la licenza (obbligo CC-BY) leggendo l'host del `sourceUrl` in `web/src/lib/data/fonti-licenze.ts`, senza un campo nuovo nell'evento. Il file si genera dai CSV, solo per le fonti con `stato` = `attivo` e licenza `CC-BY-4.0` o `CC-BY-3.0`: `python build_source_licenses.py` da `tools/importer`. Dove la licenza è `non trovata` o `non-chiara` il sito non scrive nulla. Dopo ogni cambio di `stato` o `licenza` (per esempio con `activate.py`) rilancialo: `tests/test_source_licenses.py` e `fonti-licenze.test.ts` falliscono se il file è rimasto indietro.
+Il dettaglio dell'evento nomina la licenza (obbligo CC-BY) leggendo l'host del `sourceUrl` in `web/src/lib/data/fonti-licenze.ts`, senza un campo nuovo nell'evento. Il file si genera dai CSV, solo per le fonti con `stato` = `attivo` e licenza `CC-BY-4.0` o `CC-BY-3.0`: `python build_source_licenses.py` da `tools/importer`. Dove la licenza è `non trovata` o `non-chiara` il sito non scrive nulla. La tabella si rigenera da sola nel ricontrollo settimanale (stesso commit dei CSV); rilancialo a mano solo se modifichi i CSV a mano (o con `activate.py` in locale). `tests/test_source_licenses.py` e `fonti-licenze.test.ts` falliscono se il file è rimasto indietro: bloccano le PR (CI), non l'import.
 
 ### Attivazione automatica: `activate.py`
 
@@ -272,7 +272,7 @@ python activate.py --regione lombardia
 Molti comuni sono respinti con "nessun evento futuro valido" solo perché in quel momento non avevano eventi (fuori stagione). Ogni **domenica alle 23:00 ora italiana** il workflow riesegue `activate.py --tutte --only-reason "nessun evento futuro valido"`: rivaluta solo le righe `da_verificare` respinte per quel motivo e attiva quelle che ora rispettano **tutte** le condizioni a–d (le condizioni a–c sono quelle già registrate nel CSV, non vengono ricontrollate sui siti; il dry-run sì).
 
 - Riepilogo in `GITHUB_STEP_SUMMARY`: per regione, comuni rivalutati, attivati (con i nomi) e ancora respinti.
-- Se qualcosa cambia, il workflow fa il commit di `tools/importer/sources/*.csv` ("Ricontrollo settimanale: attivate N fonti…") e lo manda a `main` con `GITHUB_TOKEN` (permesso `contents: write`). L'import del lunedì mattina (08:17 UTC) trova le nuove fonti già attive. Se `main` ha una regola di protezione che vieta il push al bot, il passaggio di commit fallisce: consenti al bot o apri una PR a mano.
+- Se qualcosa cambia, il workflow rigenera `web/src/lib/data/fonti-licenze.ts` e fa un solo commit di `tools/importer/sources/*.csv` e della tabella ("Ricontrollo settimanale: attivate N fonti…", o "tabella licenze rigenerata dai CSV" se cambia solo la tabella) e lo manda a `main` con `GITHUB_TOKEN` (permesso `contents: write`). L'import del lunedì mattina (08:17 UTC) trova le nuove fonti già attive. Se `main` ha una regola di protezione che vieta il push al bot, il passaggio di commit fallisce: consenti al bot o apri una PR a mano.
 - Avvio manuale: Actions → Ricontrollo fonti → Run workflow (con `dry_run` non modifica nulla). Stessa cosa in locale: `python activate.py --tutte --only-reason "nessun evento futuro valido" --dry-run`.
 - Durata stimata 1-2 ore con circa 1.000 comuni (12 in parallelo, 1 richiesta al secondo per sito); timeout 240 minuti. Il commit del bot non rilancia altri workflow.
 

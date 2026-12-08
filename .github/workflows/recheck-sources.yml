@@ -2,7 +2,7 @@ name: Ricontrollo fonti
 
 # Ogni domenica sera rifà il dry-run dei comuni respinti con "nessun evento futuro valido" (spesso fuori stagione)
 # e attiva quelli che ora rispettano tutte le condizioni della regola (vedi activate.py e README, sezione 9).
-# Il workflow aggiorna sources/*.csv e fa il commit da sé: l'import del mattino li trova già attivi.
+# Il workflow aggiorna sources/*.csv, rigenera la tabella delle licenze (web/src/lib/data/fonti-licenze.ts) e fa il commit da sé: l'import del mattino li trova già attivi.
 on:
   schedule:
     # Domenica alle 22:00 UTC: 23:00 in Italia con l'ora solare, 00:00 del lunedì con l'ora legale; comunque prima dell'import.
@@ -40,7 +40,9 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - run: python -m pytest -q tests
+      # Il ricontrollo è produzione: il test di parità tabella-CSV non deve fermarlo (la tabella si rigenera più sotto).
+      # Se rinomini il test aggiorna questo id: --deselect con un id inesistente non dà errore.
+      - run: python -m pytest -q tests --deselect tests/test_source_licenses.py::test_il_file_del_web_coincide_con_i_csv
 
       - uses: actions/cache@v5
         with:
@@ -56,17 +58,48 @@ jobs:
           python activate.py --tutte --only-reason "nessun evento futuro valido" --workers 12
           ${{ inputs.dry_run && '--dry-run' || '' }}
 
-      - name: Commit dei CSV aggiornati
+      # La tabella delle licenze si rigenera sempre dai CSV, anche in dry_run (in quel caso non si committa).
+      - name: Tabella licenze dai CSV
+        run: python build_source_licenses.py
+
+      # Unico controllo di parità sui commit del bot: il push con GITHUB_TOKEN non avvia ci.yml.
+      - name: Parità tabella-CSV
+        run: python -m pytest -q tests/test_source_licenses.py
+
+      - name: Commit dei CSV e della tabella
         if: ${{ !inputs.dry_run }}
+        env:
+          TABLE: ../../web/src/lib/data/fonti-licenze.ts
         run: |
-          git add sources
+          git add sources "$TABLE"
           if git diff --cached --quiet; then
             echo "Nessuna fonte nuova da attivare." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          n=$(git diff --cached -U0 sources | grep -c '^+.*;attivo;' || true)
+          if git diff --cached --quiet -- sources; then
+            msg="Ricontrollo settimanale: tabella licenze rigenerata dai CSV"
+          else
+            n=$(git diff --cached -U0 sources | grep -c '^+.*;attivo;' || true)
+            msg="Ricontrollo settimanale: attivate $n fonti ora con eventi futuri"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Ricontrollo settimanale: attivate $n fonti ora con eventi futuri"
-          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git commit -m "$msg"
+          # main può essere cambiato durante il ricontrollo: in caso di conflitto nessun push (l'import non si blocca).
+          if ! git pull --rebase origin "${GITHUB_REF_NAME}"; then
+            git rebase --abort
+            echo "::error title=Ricontrollo::conflitto con ${GITHUB_REF_NAME}, nessun push: le attivazioni si rifanno la settimana prossima"
+            exit 1
+          fi
+          # I CSV uniti dopo il rebase possono dare un'altra tabella: si rigenera e si ricontrolla prima del push.
+          python build_source_licenses.py
+          if ! git diff --quiet -- "$TABLE"; then
+            git add "$TABLE"
+            if [ -n "$(git log --oneline "origin/${GITHUB_REF_NAME}..HEAD")" ]; then
+              git commit --amend --no-edit
+            else
+              git commit -m "Ricontrollo settimanale: tabella licenze rigenerata dai CSV"
+            fi
+          fi
+          python -m pytest -q tests/test_source_licenses.py
           git push origin "HEAD:${GITHUB_REF_NAME}"
