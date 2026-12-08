@@ -1,9 +1,8 @@
 // Tutti i comuni italiani (src/lib/data/comuni.json, generato da tools/importer/build_comuni.py): punteggio dei nomi
 // (normalizzati con `fold` di text.ts) e unione con la copertura. Puro: il file JSON lo importa il chiamante (il browser al primo focus, il server solo per ?luogo=).
-import { slugify } from './event';
 import type { ChosenPlace } from './geo';
 import type { CoverageRegion } from './coverageTypes';
-import { fold } from './text';
+import { fold, slugify } from './text';
 
 /** Riga del file: [nome, nome altra lingua|'', sigla, indice regione, lat, lng, popolazione, slug|'' (se diverso da slugify(nome))]. */
 export interface RawComuni {

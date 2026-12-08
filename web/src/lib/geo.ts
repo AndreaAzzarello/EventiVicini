@@ -1,5 +1,5 @@
 import { distanceBetween, geohashForLocation, geohashQueryBounds } from 'geofire-common';
-import { slugify } from './event';
+import { slugify } from './text';
 
 export interface LatLng {
 	lat: number;
