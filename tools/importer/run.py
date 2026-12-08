@@ -128,6 +128,12 @@ def fonti(n: int) -> str:
     return f"{n} fonte" if n == 1 else f"{n} fonti"
 
 
+def parkable_host(source: Adapter) -> str | None:
+    """Host da ricordare nello stato degli host irraggiungibili: solo i siti dei Comuni. Le fonti regionali sono API uniche e quelle
+    lette da file (Mac) non fanno richieste: non si parcheggiano."""
+    return None if is_regional(source) or is_from_file(source) else urlsplit(source.base).netloc
+
+
 REREAD_WAIT = 60  # attesa prima della rilettura di una regione a zero eventi
 LATE_WAIT = 600  # secondi, dall'ultimo fallimento di connessione, prima del giro finale (si attende solo il residuo)
 LATE_MAX = 40  # fonti al massimo nel giro finale
@@ -180,9 +186,9 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
     today = now.date()
 
     def host_of(name: str) -> str | None:
-        """Host da ricordare: solo i siti dei Comuni (le fonti regionali sono API uniche, non si parcheggiano)."""
+        """Host da ricordare (vedi parkable_host); senza stato degli host (prove con --source) nessuno."""
         a = SOURCES[name]
-        return None if unreachable_state is None or is_regional(a) or is_from_file(a) else urlsplit(a.base).netloc
+        return None if unreachable_state is None else parkable_host(a)
 
     def fetch(name: str, force: bool = False) -> Got:
         """Solo rete (un host per fonte, 1 richiesta/s ciascuno): può girare in parallelo. force: le sentinelle di un cluster

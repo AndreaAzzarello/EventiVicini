@@ -59,6 +59,12 @@ def test_helper_delle_caratteristiche_facoltative_delle_fonti():
     assert is_from_file(SimpleNamespace(from_file=True)) and not is_regional(SimpleNamespace(from_file=True))
 
 
+def test_parkable_host_solo_i_siti_dei_comuni():
+    assert run.parkable_host(Fonte("https://www.comune.modena.it", [])) == "www.comune.modena.it"
+    assert run.parkable_host(Fonte("https://odh.it", [], regional=True)) is None
+    assert run.parkable_host(SimpleNamespace(base="https://www.comune.x.it", from_file=True)) is None
+
+
 def test_la_forma_di_stats_per_fonte(monkeypatch):
     out, stats = esegui(monkeypatch, {"modena": Fonte("https://www.comune.modena.it", [evento()])})
     assert len(out) == 1
