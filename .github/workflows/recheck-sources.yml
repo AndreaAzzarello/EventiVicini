@@ -121,7 +121,8 @@ jobs:
 
       - name: Modalità dry_run
         if: ${{ inputs.dry_run }}
-        run: echo "dry_run: nessun ramo né PR (rigenerazione e parità eseguite)." | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "dry_run: nessun ramo né PR (rigenerazione e parità eseguite)." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Commit e rebase
         id: prep
