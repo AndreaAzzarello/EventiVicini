@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { decideReport, loadEvent, openReports } from '$lib/admin';
 	import ErrorMessage from '$lib/components/ErrorMessage.svelte';
-	import { formatWhen } from '$lib/dates';
+	import { TZ, formatWhen } from '$lib/dates';
 	import { eventPath, type Event } from '$lib/event';
 	import { REASONS, REPORT_LIMITS, type Report } from '$lib/reports';
 	import { errorMessage } from '$lib/errors';
@@ -50,7 +50,7 @@
 		}
 	}
 
-	const when = (ms: number) => (ms ? new Date(ms).toLocaleDateString('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'short', year: 'numeric' }) : '');
+	const when = (ms: number) => (ms ? new Date(ms).toLocaleDateString('it-IT', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
 	// L'esito va comunicato a chi ha segnalato (DSA, art. 17): l'email è facoltativa, quindi non sempre c'è.
 	const reply = (i: Item, remove: boolean, why: string) =>
