@@ -98,6 +98,21 @@ def test_senza_il_flag_sessions_due_orari_dello_stesso_giorno_sono_un_doppione(m
     assert len(out) == 1 and stats["x"]["duplicates"] == 1
 
 
+class Rotta(Fonte):
+    """Fonte che solleva un'eccezione non di rete (un bug o una pagina anomala)."""
+    def events(self, client, now, horizon):
+        raise RuntimeError("boom")
+
+
+def test_eccezione_imprevista_in_una_fonte_non_ferma_le_altre(monkeypatch):
+    out, stats = esegui(monkeypatch, {"rotta": Rotta("https://www.comune.r.it", []),
+                                      "ok": Fonte("https://www.comune.ok.it", [evento()])})
+    assert [e["sourceUrl"] for e in out] == ["https://a.it/e/1"]
+    assert "boom" in stats["rotta"]["error"] and stats["rotta"]["events"] == 0
+    assert stats["ok"]["error"] is None and stats["ok"]["events"] == 1
+    assert not any(stats["rotta"].get(k) for k in ("connect", "parked", "budget"))
+
+
 def test_evento_senza_coordinate_e_senza_luogo_si_scarta(monkeypatch):
     out, stats = esegui(monkeypatch, {"x": Fonte("https://www.comune.x.it", [evento(lat=None)])}, SenzaLuogo())
     assert out == [] and stats["x"]["skipped"] == 1 and stats["x"]["events"] == 0
