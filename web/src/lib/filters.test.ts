@@ -55,6 +55,15 @@ describe('applyFilter', () => {
 	});
 	it('categoria', () => expect(ids({ category: 'food' })).toEqual(['sagra']));
 	it('ricerca senza accenti', () => expect(ids({ q: 'gnòcco' })).toEqual(['sagra']));
+	it("ricerca: maiuscole e accenti non contano, ma apostrofi e spazi restano com'erano (caratterizzazione di norm)", () => {
+		const uva = ev('uva', { title: "Sagra dell'Uva" });
+		const citta = ev('citta', { title: 'Festa in Città' });
+		const search = (q: string) => applyFilter([uva, citta], { ...EMPTY_FILTER, q }, now, origin).map((e) => e.id);
+		expect(search("DELL'UVA")).toEqual(['uva']);
+		expect(search('CITTÀ')).toEqual(['citta']);
+		expect(search('citta')).toEqual(['citta']);
+		expect(search('dell uva')).toEqual([]); // diverso da fold: l'apostrofo non diventa spazio
+	});
 	it('Roma resta fuori anche a 100 km', () => expect(ids({ radiusKm: 100 })).not.toContain('lontano'));
 	it('senza origine niente filtro di distanza', () =>
 		expect(applyFilter(events, EMPTY_FILTER, now, null).map((e) => e.id)).toContain('lontano'));

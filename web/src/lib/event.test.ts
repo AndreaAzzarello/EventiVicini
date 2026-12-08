@@ -86,6 +86,12 @@ describe('url e slug', () => {
 		expect(slugify("Sagra dell'Uva & Città Più Bella!")).toBe('sagra-dell-uva-citta-piu-bella');
 		expect(slugify('Reggio nell’Emilia')).toBe('reggio-nell-emilia');
 	});
+	it('slugify: taglio a 70 caratteri senza trattino finale, solo simboli, ß e accento combinante', () => {
+		expect(slugify('parola '.repeat(12))).toBe(Array(10).fill('parola').join('-')); // 69 caratteri: il 70° sarebbe un trattino
+		expect(slugify('!!! ???')).toBe('');
+		expect(slugify('Straße')).toBe('stra-e');
+		expect(slugify('Café')).toBe('cafe');
+	});
 	it('percorso evento e id', () => {
 		const p = eventPath({ id: 'abc123XYZ', title: 'Festa di San Geminiano' });
 		expect(p).toBe('/eventi/festa-di-san-geminiano-abc123XYZ');
