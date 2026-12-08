@@ -103,7 +103,7 @@
 			fornisce l’immagine vede il tuo indirizzo IP. Quei server possono impostare un proprio cookie tecnico (per esempio di
 				bilanciamento del carico): non lo impostiamo né lo leggiamo noi. Dopo il clic sei sul sito del venditore, che può impostare i propri cookie e
 		trattare i tuoi dati con la propria informativa. Non riceviamo commissioni e non
-		sappiamo se acquisti.
+		sappiamo se acquisti. Per chiedere la rimozione di un contenuto vedi i <a href="/termini#rimozione">Termini di utilizzo</a>.
 	</p>
 
 	<h2>Cookie e archiviazione locale</h2>

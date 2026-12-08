@@ -51,6 +51,16 @@
 		<li>Se veniamo a conoscenza di informazioni che fanno sospettare un reato che minaccia la vita o la sicurezza delle persone, informiamo le autorità competenti.</li>
 	</ul>
 
+	<h2 id="rimozione">Richieste di rimozione</h2>
+	<p>
+		Se sei titolare di un contenuto pubblicato qui (per esempio Ticketmaster per concerti e spettacoli, o il Comune o
+		l’ente che ha pubblicato l’evento) e vuoi che lo togliamo, scrivi{#if data.email} a <a href="mailto:{data.email}?subject=Rimozione%20contenuto%20EventiVicini">{data.email}</a>{/if}
+		con oggetto «Rimozione contenuto EventiVicini» e indica il link della pagina dell’evento. Prendiamo in carico la
+		richiesta entro 24 ore, togliamo il contenuto e ti rispondiamo per confermarlo. Se il contenuto arriva da un
+		aggiornamento automatico delle fonti e ricompare, lo togliamo di nuovo. Per segnalare un evento illegale, falso o con
+		dati personali usa invece “Segnala questo evento”, come descritto sopra.
+	</p>
+
 	<h2>Punto di contatto</h2>
 	<p>
 		Per le autorità degli Stati membri, la Commissione europea e le persone che usano il servizio (Regolamento (UE)
@@ -61,7 +71,7 @@
 	<h2>Responsabilità</h2>
 	<p>
 		Non organizziamo gli eventi elencati e non rispondiamo del loro svolgimento. I link esterni (biglietti, fonti)
-		portano a siti di terzi con le proprie condizioni. I concerti e gli spettacoli sono forniti da Ticketmaster tramite la sua API: i biglietti si acquistano sul suo sito, alle sue condizioni, e Eventi Vicini non riceve commissioni né affiliazioni. Se Ticketmaster chiede di togliere un contenuto lo rimuoviamo entro 24 ore. Possiamo sospendere account che violano questi termini.
+		portano a siti di terzi con le proprie condizioni. I concerti e gli spettacoli sono forniti da Ticketmaster tramite la sua API: i biglietti si acquistano sul suo sito, alle sue condizioni, e Eventi Vicini non riceve commissioni né affiliazioni. Le richieste di rimozione, anche quelle di Ticketmaster, seguono la procedura descritta in <a href="#rimozione">Richieste di rimozione</a>. Possiamo sospendere account che violano questi termini.
 	</p>
 
 	<h2>Modifiche e legge applicabile</h2>
