@@ -65,6 +65,81 @@ def test_parkable_host_solo_i_siti_dei_comuni():
     assert run.parkable_host(SimpleNamespace(base="https://www.comune.x.it", from_file=True)) is None
 
 
+def _host(kind="", error=None):
+    return run.Got([], error, 0.0, 0, kind)
+
+
+def test_update_host_una_risposta_azzera_la_scala():
+    st = {"h.it": {"fails": 2, "last": "2026-11-02", "reason": "x"}}
+    run.update_host(st, "h.it", _host(), NOW.date(), late=False)
+    assert st == {}
+
+
+def test_update_host_la_connessione_fallita_fa_avanzare_la_scala_ma_non_nel_giro_finale():
+    st: dict = {}
+    run.update_host(st, "h.it", _host("connect", "timeout"), NOW.date(), late=False)
+    assert st["h.it"]["fails"] == 1
+    run.update_host(st, "h.it", _host("connect", "timeout"), NOW.date(), late=True)
+    assert st["h.it"]["fails"] == 1
+
+
+def test_update_host_errori_non_di_connessione_e_fonti_saltate_non_cambiano_nulla():
+    st = {"h.it": {"fails": 1, "last": "2026-11-02", "reason": "x"}}
+    before = {h: dict(v) for h, v in st.items()}
+    for got in (_host("", "pagina anomala"), _host("budget", "saltata"), _host("parked", "attesa"), _host("cluster", "subnet giù")):
+        run.update_host(st, "h.it", got, NOW.date(), late=False)
+    assert st == before
+
+
+def _ev(url, start=START, ticket=""):
+    return {"title": "Concerto in piazza", "startTime": start, "citySlug": "modena", "ticketUrl": ticket, "sourceUrl": url}
+
+
+def _merge(monkeypatch, fonti, passi):
+    """passi: [(nome, evento)] nell'ordine; restituisce (events, stats) dopo le chiamate a keep_or_merge."""
+    monkeypatch.setattr(run, "SOURCES", fonti)
+    events: dict = {}
+    owner: dict = {}
+    stats = {n: {"events": 0, "duplicates": 0} for n in fonti}
+    for nome, ev in passi:
+        run.keep_or_merge(events, owner, stats, nome, fonti[nome], ev)
+    return events, stats
+
+
+def test_keep_or_merge_tra_fonti_dello_stesso_tipo_resta_la_prima(monkeypatch):
+    fonti = {"a": Fonte("https://www.comune.a.it", []), "b": Fonte("https://www.comune.b.it", [])}
+    events, stats = _merge(monkeypatch, fonti, [("a", _ev("a")), ("b", _ev("b"))])
+    assert [e["sourceUrl"] for e in events.values()] == ["a"]
+    assert stats == {"a": {"events": 1, "duplicates": 0}, "b": {"events": 0, "duplicates": 1}}
+
+
+def test_keep_or_merge_il_comune_prende_il_posto_della_regionale_e_i_conti_si_spostano(monkeypatch):
+    fonti = {"reg": Fonte("https://odh.it", [], regional=True), "com": Fonte("https://www.comune.modena.it", [])}
+    events, stats = _merge(monkeypatch, fonti, [("reg", _ev("reg", ticket="https://t.it/buy")), ("com", _ev("com"))])
+    assert [e["sourceUrl"] for e in events.values()] == ["com"]
+    assert list(events.values())[0]["ticketUrl"] == "https://t.it/buy"  # il vincitore senza biglietti prende il link
+    assert stats == {"reg": {"events": 0, "duplicates": 1}, "com": {"events": 1, "duplicates": 0}}
+
+
+def test_keep_or_merge_sessioni_a_orari_diversi_della_stessa_fonte_sono_due_eventi(monkeypatch):
+    fonti = {"tm": Fonte("https://app.ticketmaster.com", [], regional=True, sessions=True)}
+    events, stats = _merge(monkeypatch, fonti, [("tm", _ev("1")), ("tm", _ev("2", start=START + HOUR)), ("tm", _ev("3"))])
+    assert sorted(e["sourceUrl"] for e in events.values()) == ["1", "2"]  # il terzo ha l'orario del primo: doppione
+    assert stats["tm"] == {"events": 2, "duplicates": 1}
+
+
+def test_finish_event_senza_coordinate_si_scarta():
+    assert run.finish_event(evento(lat=None), Fonte("https://www.comune.x.it", []), SenzaLuogo()) is None
+
+
+def test_finish_event_completa_l_evento_e_conta_le_immagini_http():
+    ev = evento()
+    ev["imageUrl"] = "http://a.it/i.jpg"
+    assert run.finish_event(ev, Fonte("https://www.comune.x.it", []), SimpleNamespace()) == 1
+    assert ev["imageUrl"] == "https://a.it/i.jpg"
+    assert ev["importRegion"] == "emilia-romagna" and len(ev["contentHash"]) == 64 and "_place" not in ev
+
+
 def test_la_forma_di_stats_per_fonte(monkeypatch):
     out, stats = esegui(monkeypatch, {"modena": Fonte("https://www.comune.modena.it", [evento()])})
     assert len(out) == 1

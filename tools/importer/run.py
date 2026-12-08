@@ -134,6 +134,41 @@ def parkable_host(source: Adapter) -> str | None:
     return None if is_regional(source) or is_from_file(source) else urlsplit(source.base).netloc
 
 
+def fetch_source(name: str, client: httpx.Client, now: datetime, horizon_days: int, source_budget: float | None) -> Got:
+    """Scarica una fonte (solo rete) e ne classifica l'esito: "connect" se l'host non risponde, "budget" se il tempo è finito; qualunque
+    altra eccezione diventa un errore della sola fonte. Le fonti regionali (API uniche) non hanno il budget di tempo. Scrive la riga di
+    log subito: lo stdout del job si legge mentre gira. Può girare in parallelo (un host per fonte, 1 richiesta/s ciascuno)."""
+    source = SOURCES[name]
+    METER.start(None if is_regional(source) else source_budget)
+    kind = ""
+    try:
+        found, error = list(source.events(client, now, horizon_days)), None
+    except httpx.HTTPError as e:
+        found, error = [], logsafe.redact(str(e)) or type(e).__name__
+        kind = "connect" if isinstance(e, CONNECT_FAILED) else ""
+    except BudgetExceeded as e:
+        found, error, kind = [], f"saltata: {e}", "budget"
+    except Exception as e:  # un bug o una pagina anomala in una fonte non deve fermare le altre
+        log.exception("%s: errore imprevisto", name)
+        found, error = [], logsafe.redact(f"{type(e).__name__}: {e}")
+    seconds, requests = METER.stop()
+    log.info("%s: %s s, %d richieste, %s", name, f"{seconds:.1f}".replace(".", ","), requests,
+             f"errore ({error[:120]})" if error else f"ok, {len(found)} eventi grezzi")
+    return Got(found, error, seconds, requests, kind)
+
+
+def update_host(state: dict[str, dict], host: str, got: Got, today: date, late: bool) -> None:
+    """Aggiorna lo stato degli host con l'esito della fonte (nel thread principale). Una fonte saltata senza rete ("parked") o per
+    subnet giù ("cluster") non cambia nulla; una risposta azzera la scala; solo una connessione fallita la fa avanzare, e non nel giro
+    finale (late), che non la fa avanzare una seconda volta nello stesso giorno."""
+    if got.kind in ("parked", "cluster"):
+        return
+    if got.error is None:
+        unreachable.ok(state, host)
+    elif got.kind == "connect" and not late:
+        unreachable.fail(state, host, today, got.error)
+
+
 REREAD_WAIT = 60  # attesa prima della rilettura di una regione a zero eventi
 LATE_WAIT = 600  # secondi, dall'ultimo fallimento di connessione, prima del giro finale (si attende solo il residuo)
 LATE_MAX = 40  # fonti al massimo nel giro finale
@@ -198,24 +233,10 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
             h = unreachable_state[host]
             return Got([], f"host irraggiungibile ({h['fails']} tentativi falliti, {h['reason']}): riprovo dal "
                            f"{unreachable.retry_on(unreachable_state, host):%d/%m}", 0.0, 0, "parked")
-        METER.start(None if is_regional(SOURCES[name]) else source_budget)  # le fonti regionali (API uniche) hanno i loro limiti
-        kind = ""
-        try:
-            found, error = list(SOURCES[name].events(client, now, horizon_days)), None
-        except httpx.HTTPError as e:
-            found, error = [], logsafe.redact(str(e)) or type(e).__name__
-            kind = "connect" if isinstance(e, CONNECT_FAILED) else ""
-        except BudgetExceeded as e:
-            found, error, kind = [], f"saltata: {e}", "budget"
-        except Exception as e:  # un bug o una pagina anomala in una fonte non deve fermare le altre
-            log.exception("%s: errore imprevisto", name)
-            found, error = [], logsafe.redact(f"{type(e).__name__}: {e}")
-        seconds, requests = METER.stop()
-        if kind == "connect":
+        got = fetch_source(name, client, now, horizon_days, source_budget)
+        if got.kind == "connect":
             fail_at[name] = time.monotonic()
-        log.info("%s: %s s, %d richieste, %s", name, f"{seconds:.1f}".replace(".", ","), requests,
-                 f"errore ({error[:120]})" if error else f"ok, {len(found)} eventi grezzi")  # subito: lo stdout del job si legge mentre gira
-        return Got(found, error, seconds, requests, kind)
+        return got
 
     def subnet_back(sub: str, group: list[str]) -> None:
         """La subnet risponde: toglie la voce di «giù» (registrando l'interruzione risolta) e azzera i parcheggi dei suoi host."""
@@ -286,11 +307,8 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
                            "seconds": round(got.seconds, 1), "requests": got.requests}
             if got.kind:  # "parked" (saltata senza rete), "cluster" (subnet giù), "connect" (connessione fallita) o "budget" (tempo esaurito): niente secondo giro
                 stats[name][got.kind] = True
-            if (host := host_of(name)) and got.kind not in ("parked", "cluster"):  # lo stato degli host si aggiorna nel thread principale
-                if error is None:
-                    unreachable.ok(unreachable_state, host)
-                elif got.kind == "connect" and not late:  # il giro finale non fa avanzare la scala una seconda volta
-                    unreachable.fail(unreachable_state, host, today, error)
+            if host := host_of(name):
+                update_host(unreachable_state, host, got, today, late)
             if error:
                 log.error("%s: fonte non raggiungibile (%s), la salto", name, error)
             pending += [(name, ev) for ev in found]
@@ -304,35 +322,13 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
                     excluded.append({"id": ev["id"], "title": ev["title"], "reason": reason, "source": name,
                                      "region": slugify(source.region)})
                 continue
-            locate(ev, source, geocoder)
-            if ev["lat"] is None:
+            http_fixed = finish_event(ev, source, geocoder)
+            if http_fixed is None:
                 stats[name]["skipped"] += 1
                 log.warning("  senza coordinate, scartato: %s", ev["sourceUrl"])
                 continue
-            enrich(ev, ev.pop("_place", None) or place_of(geocoder, ev, source), fallback_place(source))
-            use_italian_name(ev)
-            clean_texts(ev)
-            https_images[name] += clean_images(ev)
-            if is_long_running(ev):
-                ev["longRunning"] = True
-            ev["importRegion"] = slugify(source.region)  # regione del registro, non quella di Nominatim
-            ev["contentHash"] = content_hash(ev)
-            key, kept = dedupe_key(ev), owner.get(dedupe_key(ev))
-            if kept == name and has_sessions(source) and events[key]["startTime"] != ev["startTime"]:
-                # due spettacoli dello stesso titolo nello stesso giorno e comune, a orari diversi (Ticketmaster): sono sessioni, non doppioni
-                key = key + (ev["startTime"],)
-                kept = owner.get(key)
-            # stesso evento da più fonti: vince quella comunale, più ricca, su una fonte regionale (Open Data Hub)
-            if kept is None or (is_regional(SOURCES[kept]) and not is_regional(source)):
-                if kept is not None:
-                    stats[kept]["events"] -= 1
-                    stats[kept]["duplicates"] += 1
-                    keep_ticket(ev, events[key])
-                events[key], owner[key] = ev, name
-                stats[name]["events"] += 1
-            else:
-                stats[name]["duplicates"] += 1
-                keep_ticket(events[key], ev)
+            https_images[name] += http_fixed
+            keep_or_merge(events, owner, stats, name, source, ev)
         for name in batch:
             log.info("%s: %d eventi, %d senza coordinate, %d esclusi, %d doppioni", name, stats[name]["events"],
                      stats[name]["skipped"], stats[name]["excluded"], stats[name]["duplicates"])
@@ -415,6 +411,47 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
         hold_zero_regions(names, events, stats, process, today, health, reread_wait, yesterday_of, held_out)
         sourcehealth.update(health, stats, today)
     return list(events.values())
+
+
+def finish_event(ev: dict, source: Adapter, geocoder: Geocoder) -> int | None:
+    """Ultima mano su un evento non escluso, uguale per tutti gli adapter: coordinate (sempre dentro la provincia della fonte), località,
+    nome italiano, testi puliti, immagini https, longRunning, regione di import e contentHash. None = nessuna coordinata trovata: da
+    scartare (l'evento non è completo); altrimenti il numero di immagini http portate a https (solo per il log)."""
+    locate(ev, source, geocoder)
+    if ev["lat"] is None:
+        return None
+    enrich(ev, ev.pop("_place", None) or place_of(geocoder, ev, source), fallback_place(source))
+    use_italian_name(ev)
+    clean_texts(ev)
+    http_fixed = clean_images(ev)
+    if is_long_running(ev):
+        ev["longRunning"] = True
+    ev["importRegion"] = slugify(source.region)  # regione del registro, non quella di Nominatim
+    ev["contentHash"] = content_hash(ev)
+    return http_fixed
+
+
+def keep_or_merge(events: dict[tuple, dict], owner: dict[tuple, str], stats: dict[str, dict], name: str, source: Adapter, ev: dict) -> None:
+    """Deduplica tra fonti: inserisce `ev` (della fonte `name`) in `events`, o lo conta come doppione. `owner`: chiave → fonte che ha
+    tenuto l'evento. Stesso evento da più fonti: vince quella comunale, più ricca, su una fonte regionale (Open Data Hub); tra due
+    fonti dello stesso tipo resta il primo. Una fonte con sessions (Ticketmaster) tiene come eventi distinti gli spettacoli dello
+    stesso titolo, giorno e comune a orari diversi. Chi perde passa il link d'acquisto a chi vince, se questo non ne ha (keep_ticket).
+    Aggiorna stats["events"] e stats["duplicates"] delle fonti coinvolte."""
+    key = dedupe_key(ev)
+    kept = owner.get(key)
+    if kept == name and has_sessions(source) and events[key]["startTime"] != ev["startTime"]:
+        key = key + (ev["startTime"],)
+        kept = owner.get(key)
+    if kept is None or (is_regional(SOURCES[kept]) and not is_regional(source)):
+        if kept is not None:
+            stats[kept]["events"] -= 1
+            stats[kept]["duplicates"] += 1
+            keep_ticket(ev, events[key])
+        events[key], owner[key] = ev, name
+        stats[name]["events"] += 1
+    else:
+        stats[name]["duplicates"] += 1
+        keep_ticket(events[key], ev)
 
 
 def keep_ticket(winner: dict, loser: dict) -> None:
