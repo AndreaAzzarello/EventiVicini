@@ -31,7 +31,7 @@ import logsafe
 import sourcehealth
 import unreachable
 import manifest
-from adapters import SOURCES, Adapter, fallback_place, with_file_sources
+from adapters import SOURCES, Adapter, fallback_place, has_sessions, is_from_file, is_regional, with_file_sources
 from geo import PROVINCES, enrich, in_viewbox, slugify
 import fetch as httpfetch  # `fetch` è anche una funzione locale di collect()
 from fetch import CONNECT_FAILED
@@ -182,7 +182,7 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
     def host_of(name: str) -> str | None:
         """Host da ricordare: solo i siti dei Comuni (le fonti regionali sono API uniche, non si parcheggiano)."""
         a = SOURCES[name]
-        return None if unreachable_state is None or getattr(a, "regional", False) or getattr(a, "from_file", False) else urlsplit(a.base).netloc
+        return None if unreachable_state is None or is_regional(a) or is_from_file(a) else urlsplit(a.base).netloc
 
     def fetch(name: str, force: bool = False) -> Got:
         """Solo rete (un host per fonte, 1 richiesta/s ciascuno): può girare in parallelo. force: le sentinelle di un cluster
@@ -192,7 +192,7 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
             h = unreachable_state[host]
             return Got([], f"host irraggiungibile ({h['fails']} tentativi falliti, {h['reason']}): riprovo dal "
                            f"{unreachable.retry_on(unreachable_state, host):%d/%m}", 0.0, 0, "parked")
-        METER.start(None if getattr(SOURCES[name], "regional", False) else source_budget)  # le fonti regionali (API uniche) hanno i loro limiti
+        METER.start(None if is_regional(SOURCES[name]) else source_budget)  # le fonti regionali (API uniche) hanno i loro limiti
         kind = ""
         try:
             found, error = list(SOURCES[name].events(client, now, horizon_days)), None
@@ -312,12 +312,12 @@ def collect(client: httpx.Client, geocoder: Geocoder, names: list[str], now: dat
             ev["importRegion"] = slugify(source.region)  # regione del registro, non quella di Nominatim
             ev["contentHash"] = content_hash(ev)
             key, kept = dedupe_key(ev), owner.get(dedupe_key(ev))
-            if kept == name and getattr(source, "sessions", False) and events[key]["startTime"] != ev["startTime"]:
+            if kept == name and has_sessions(source) and events[key]["startTime"] != ev["startTime"]:
                 # due spettacoli dello stesso titolo nello stesso giorno e comune, a orari diversi (Ticketmaster): sono sessioni, non doppioni
                 key = key + (ev["startTime"],)
                 kept = owner.get(key)
             # stesso evento da più fonti: vince quella comunale, più ricca, su una fonte regionale (Open Data Hub)
-            if kept is None or (getattr(SOURCES[kept], "regional", False) and not getattr(source, "regional", False)):
+            if kept is None or (is_regional(SOURCES[kept]) and not is_regional(source)):
                 if kept is not None:
                     stats[kept]["events"] -= 1
                     stats[kept]["duplicates"] += 1
@@ -525,7 +525,7 @@ def mac_host_info(sources: dict, mac_names: list[str]) -> tuple[set[str], dict[s
     hosts = {host_key(h) for n in mac_names if n in sources for h in source_hosts(sources[n])}
     shared: dict[str, set[str]] = {}
     for n, a in sources.items():
-        if n in mac_names or getattr(a, "regional", False):
+        if n in mac_names or is_regional(a):
             continue
         for h in source_hosts(a):
             if host_key(h) in hosts:
@@ -833,7 +833,7 @@ def find_centers(names: list[str], geocoder: Geocoder) -> dict[tuple[str, str], 
     centers = {}
     for n in names:
         s = SOURCES[n]
-        if getattr(s, "regional", False):
+        if is_regional(s):
             continue  # fonte regionale: non è un comune
         try:
             hit = geocoder.lookup(f"{s.city}, {PROVINCES.get(s.province, (s.province,))[0]}", s.viewbox, essential=True)
@@ -854,13 +854,13 @@ def write_coverage(db, events: list[dict], names: list[str], centers: dict, now_
     docs: dict[str, dict] = {}
     for n in names:  # anche le regioni con sole fonti regionali: le loro città vengono dagli eventi
         by_region.setdefault(SOURCES[n].region, [])
-        if not getattr(SOURCES[n], "regional", False):
+        if not is_regional(SOURCES[n]):
             by_region[SOURCES[n].region].append(SOURCES[n])
     for region, sources in by_region.items():
         bad = [SOURCES[n] for n in failed if SOURCES[n].region == region]
         docs[slugify(region)] = coverage_doc(
             region, sources, events, centers, now_ms, (previous or {}).get(slugify(region)),
-            {slugify(a.city) for a in bad if not getattr(a, "regional", False)}, any(getattr(a, "regional", False) for a in bad))
+            {slugify(a.city) for a in bad if not is_regional(a)}, any(is_regional(a) for a in bad))
         db.collection("coverage").document(slugify(region)).set(docs[slugify(region)])
     if docs_out is not None:
         docs_out.update(docs)
@@ -968,12 +968,12 @@ def skipped_sources(collected: dict[str, dict], previous: dict[str, dict]) -> li
             continue
         a, region = SOURCES[name], slugify(SOURCES[name].region)
         comuni = previous.get(region, {}).get("comuni", [])
-        if getattr(a, "regional", False):
+        if is_regional(a):
             before = sum(c.get("events", 0) for c in comuni)
         else:
             before = next((c.get("events", 0) for c in comuni if c["slug"] == slugify(a.city)), 0)
         out.append({"source": name, "city": a.city, "region": region, "error": str(st["error"])[:160], "before": before,
-                    "regional": bool(getattr(a, "regional", False))})
+                    "regional": is_regional(a)})
     return out
 
 
@@ -990,7 +990,7 @@ def summary(stats: dict[str, dict], sources: dict) -> str:
         retried = " (anche al secondo tentativo)" if st.get("retry") == "fallito" else " (anche al giro finale)" if st.get("late") == "fallito" else ""
         done = "riuscita al secondo tentativo" if st.get("retry") == "ok" else "riuscita al giro finale" if st.get("late") == "ok" else ""
         lines.append(f"| {sources[name].city} | {st['events']} | {st['skipped']} | {(st['error'] or '') + retried}{done} |")
-    zero = [sources[n].city for n, st in sorted(stats.items()) if st["events"] == 0 and not getattr(sources[n], "regional", False)]  # le fonti regionali (Ticketmaster...) non sono comuni
+    zero = [sources[n].city for n, st in sorted(stats.items()) if st["events"] == 0 and not is_regional(sources[n])]  # le fonti regionali (Ticketmaster...) non sono comuni
     errors = [sources[n].city for n, st in sorted(stats.items()) if st["error"]]
     slow = sorted(((st.get("seconds", 0), n) for n, st in stats.items()), reverse=True)[:10]
     if slow and slow[0][0]:
@@ -1213,7 +1213,7 @@ def _main(argv: list[str] | None = None) -> int:
         coverage_docs = {}
         stats["writes"] += write_coverage(db, events, names, centers, int(now.timestamp() * 1000), failed, previous, coverage_docs)
         month_regions = {slugify(SOURCES[n].region): SOURCES[n].region for n in names
-                         if not getattr(SOURCES[n], "regional", False) and slugify(SOURCES[n].region) not in held}  # tenute: niente 0 «da oggi»
+                         if not is_regional(SOURCES[n]) and slugify(SOURCES[n].region) not in held}  # tenute: niente 0 «da oggi»
         if month_regions:
             reads, writes = write_month_stats(db, events, month_regions, now)
             stats["reads"] += reads
