@@ -22,6 +22,8 @@ from geo import slugify
 from mapping import (KIDS_RE, ROME, category_from_title, event_id, geocode_queries, html_to_text, map_price,
                      shorten, too_long)
 
+from .base import RowSource
+
 log = logging.getLogger("importer")
 
 API = "https://tourism.opendatahub.com/v1/Event"
@@ -69,7 +71,7 @@ def is_open(item: dict) -> bool:
 
 
 @dataclass(frozen=True)
-class OpenDataHubAdapter:
+class OpenDataHubAdapter(RowSource):
     name: str
     base: str
     city: str

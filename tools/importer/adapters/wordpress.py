@@ -21,6 +21,8 @@ from fetch import Fetcher
 from mapping import (KIDS_RE, ROME, category_from_title, event_id, geocode_queries, html_to_text, map_price,
                      shorten, too_long)
 
+from .base import RowSource
+
 log = logging.getLogger("importer")
 
 ROUTE_RE = re.compile(r"^/wp/v2/(evento|eventi|event|events)$")
@@ -44,7 +46,7 @@ def _coord(gps) -> tuple[float, float] | None:
 
 
 @dataclass(frozen=True)
-class WordpressAdapter:
+class WordpressAdapter(RowSource):
     name: str
     base: str
     city: str
