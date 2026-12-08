@@ -5,22 +5,9 @@ import { slugify } from './event';
 import { placeLine } from './province';
 import { filterToParams, type Filter } from './filters';
 import { DEFAULT_RADIUS_KM, distanceKm, RADII_KM, type ChosenPlace, type LatLng } from './geo';
+import type { CoverageComune, CoverageRegion } from './coverageTypes';
 
-export interface CoverageComune {
-	name: string;
-	slug: string;
-	province: string;
-	lat: number;
-	lng: number;
-	events: number;
-	/** Nome nell'altra lingua ufficiale (Bozen, Aoste). */
-	alt?: string;
-}
-export interface CoverageRegion {
-	slug: string;
-	name: string;
-	comuni: CoverageComune[];
-}
+export type { CoverageComune, CoverageRegion };
 
 /** Raggio proposto quando si sceglie una regione intera. */
 export const REGION_RADIUS_KM = 100;

@@ -2,7 +2,7 @@
 // e unione con la copertura. Puro: il file JSON lo importa il chiamante (il browser al primo focus, il server solo per ?luogo=).
 import { slugify } from './event';
 import type { ChosenPlace } from './geo';
-import type { CoverageRegion } from './places';
+import type { CoverageRegion } from './coverageTypes';
 
 /** Riga del file: [nome, nome altra lingua|'', sigla, indice regione, lat, lng, popolazione, slug|'' (se diverso da slugify(nome))]. */
 export interface RawComuni {
