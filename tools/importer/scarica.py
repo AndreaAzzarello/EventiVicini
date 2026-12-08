@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 
 import fetch as httpfetch
+from adapters import is_regional
 from fetch import CONNECT_FAILED
 import logsafe
 import run
@@ -80,7 +81,7 @@ def expand(names: list[str], nets: list[str], sources: dict, network: Network | 
     if not nets:
         return out
     network = network or Network()
-    cand = [(n, a) for n, a in sources.items() if n not in out and not getattr(a, "regional", False) and (only is None or only(a))]
+    cand = [(n, a) for n, a in sources.items() if n not in out and not is_regional(a) and (only is None or only(a))]
     network.prefetch(urlsplit(a.base).netloc for _, a in cand)
     wanted = set(nets)
     out += sorted(n for n, a in cand if network.subnet(urlsplit(a.base).netloc) in wanted)
@@ -107,7 +108,7 @@ def download(names: list[str], out: Path, client: httpx.Client, now: datetime, h
     fails: dict[str, int] = {}  # subnet → fallimenti di connessione consecutivi
     for name in names:
         source = run.SOURCES.get(name)
-        if source is None or getattr(source, "regional", False):
+        if source is None or is_regional(source):
             result[name] = {"events": 0, "error": "fonte sconosciuta o regionale: non va nell'elenco del Mac"}
             log.error("%s: %s", name, result[name]["error"])
             continue

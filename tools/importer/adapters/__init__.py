@@ -11,7 +11,7 @@ import os
 from geo import PROVINCES, slugify
 from registry import base_url, read_rows
 
-from .base import Adapter, fallback_place
+from .base import Adapter, fallback_place, has_sessions, is_from_file, is_regional
 from .design_comuni_html import DesignComuniHtmlAdapter
 from .ert import (BASE as ERT_BASE, CALABRIA_API, CALABRIA_BASE, CALABRIA_REGION, CATEGORY_CALABRIA, PROVINCE_CODE_CALABRIA,
                   REGION as ERT_REGION, ErtAdapter)
@@ -74,11 +74,11 @@ def with_file_sources(out: dict[str, Adapter], directory, names: list[str]) -> d
     Una fonte che non è tra le attive, o è regionale, resta com'è."""
     for n in names:
         a = out.get(n)
-        if a is not None and not getattr(a, "regional", False):
+        if a is not None and not is_regional(a):
             out[n] = FileSourceAdapter(n, a.base, a.city, a.province, a.region, a.viewbox, directory, getattr(a, "url_eventi", ""))
     return out
 
 
 SOURCES = with_code_sources(load_sources())
 
-__all__ = ["Adapter", "SOURCES", "fallback_place", "load_sources", "with_code_sources"]
+__all__ = ["Adapter", "SOURCES", "fallback_place", "has_sessions", "is_from_file", "is_regional", "load_sources", "with_code_sources"]

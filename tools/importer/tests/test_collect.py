@@ -51,6 +51,14 @@ def esegui(monkeypatch, sources, geocoder=None):
     return out, stats
 
 
+def test_helper_delle_caratteristiche_facoltative_delle_fonti():
+    """is_regional/has_sessions/is_from_file: False per chi non dichiara l'attributo (finti dei test, adapter dei comuni)."""
+    from adapters import has_sessions, is_from_file, is_regional
+    assert not (is_regional(object()) or has_sessions(object()) or is_from_file(object()))
+    assert is_regional(Fonte("x", [], regional=True)) and has_sessions(Fonte("x", [], sessions=True))
+    assert is_from_file(SimpleNamespace(from_file=True)) and not is_regional(SimpleNamespace(from_file=True))
+
+
 def test_la_forma_di_stats_per_fonte(monkeypatch):
     out, stats = esegui(monkeypatch, {"modena": Fonte("https://www.comune.modena.it", [evento()])})
     assert len(out) == 1
