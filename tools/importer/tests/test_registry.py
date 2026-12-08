@@ -327,6 +327,19 @@ def test_load_sources():
     assert out["modena"].name == "modena"
 
 
+def test_load_sources_url_eventi_solo_per_design_comuni_html():
+    """Caratterizzazione (#26): solo l'adapter HTML riceve url_eventi dalla riga del registro; gli altri non hanno l'attributo."""
+    rows = [
+        row(comune="Lecco", provincia="LC", regione="Lombardia", sito="www.comune.lecco.it", cms="design_comuni_html",
+            url_eventi="https://www.comune.lecco.it/eventi", stato="attivo"),
+        row(comune="Modena", provincia="MO", regione="Emilia-Romagna", sito="www.comune.modena.it", cms="plone",
+            url_eventi="https://www.comune.modena.it/eventi", stato="attivo"),
+    ]
+    out = load_sources(rows)
+    assert out["lecco"].url_eventi == "https://www.comune.lecco.it/eventi"
+    assert not hasattr(out["modena"], "url_eventi")
+
+
 def test_cms_of_modello_design_comuni_e_fornitore():
     page = '<script src="https://x.epublic.it/a.js"></script><div class="cmp-hero it-header-slim-wrapper">'
     assert cms_of(page) == "design_comuni_html" and vendor_of(page) == "ComWeb"
