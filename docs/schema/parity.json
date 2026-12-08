@@ -52,8 +52,10 @@
     "contentHash",
     "importRegion",
     "missingRuns",
-    "removedAt"
+    "removedAt",
+    "infoUrl"
   ],
+  "_infoUrlNota": "infoUrl (#74): sito dell'organizzatore, scritto solo dall'adapter Open Data Hub quando ContactInfos ha un URL valido (http o https, max 500). Assente, mai vuoto, negli altri eventi: così il contentHash non cambia. Le regole lo ammettono con optUrl; saveEvent lo conserva.",
   "submissionOptionalKeys": [
     "sourceUrl"
   ],

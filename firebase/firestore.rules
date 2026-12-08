@@ -81,10 +81,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(eventKeys().concat(['source']))
         && request.resource.data.keys().hasOnly(eventKeys().concat(
              ['source', 'sourceUrl', 'approxLocation', 'locality', 'cityAlt', 'longRunning', 'createdAt', 'updatedAt',
-              'contentHash', 'importRegion', 'missingRuns', 'removedAt']))
+              'contentHash', 'importRegion', 'missingRuns', 'removedAt', 'infoUrl']))
         && validEventFields(request.resource.data)
         && request.resource.data.source in ['manual', 'scraper', 'user']
         && optUrl(request.resource.data.get('sourceUrl', ''))
+        && optUrl(request.resource.data.get('infoUrl', ''))
         && request.resource.data.get('approxLocation', false) is bool
         && str(request.resource.data.get('locality', ''), 0, 80)
         && str(request.resource.data.get('cityAlt', ''), 0, 80)

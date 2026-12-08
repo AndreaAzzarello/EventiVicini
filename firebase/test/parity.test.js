@@ -115,6 +115,7 @@ describe('comportamento delle regole (emulatore)', () => {
     await assertFails(put({ ...base(), campoInventato: 1 }));
     for (const k of PARITY.importerOnlyKeys) await assertFails(put({ ...base(), [k]: 'x' }, `io-${k}`));
     await assertSucceeds(put({ ...base(), sourceUrl: 'https://example.org/e/1', approxLocation: false, locality: 'Frazione',
-      longRunning: false, createdAt: 1, updatedAt: 2, contentHash: 'abc', importRegion: 'emilia-romagna', missingRuns: 0, removedAt: 0 }, 'opt'));
+      longRunning: false, createdAt: 1, updatedAt: 2, contentHash: 'abc', importRegion: 'emilia-romagna', missingRuns: 0, removedAt: 0,
+      infoUrl: 'http://www.example.org/organizzatore' }, 'opt'));
   });
 });
