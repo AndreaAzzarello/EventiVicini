@@ -6,6 +6,7 @@
 	import { CATEGORIES, eventPath, type Event } from '$lib/event';
 	import { fmtNum } from '$lib/format';
 	import { errorMessage } from '$lib/errors';
+	import { deaccent } from '$lib/text';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Trash from '@lucide/svelte/icons/trash';
@@ -31,9 +32,8 @@
 	}
 	load();
 
-	const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 	const shown = $derived(
-		(events ?? []).filter((e) => !q.trim() || norm(`${e.title} ${e.venueName} ${e.city}`).includes(norm(q.trim())))
+		(events ?? []).filter((e) => !q.trim() || deaccent(`${e.title} ${e.venueName} ${e.city}`).includes(deaccent(q.trim())))
 	);
 	const SOURCE = { manual: 'Manuale', scraper: 'Importato', user: 'Utente' };
 

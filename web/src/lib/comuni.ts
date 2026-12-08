@@ -1,8 +1,9 @@
-// Tutti i comuni italiani (src/lib/data/comuni.json, generato da tools/importer/build_comuni.py): normalizzazione, punteggio
-// e unione con la copertura. Puro: il file JSON lo importa il chiamante (il browser al primo focus, il server solo per ?luogo=).
+// Tutti i comuni italiani (src/lib/data/comuni.json, generato da tools/importer/build_comuni.py): punteggio dei nomi
+// (normalizzati con `fold` di text.ts) e unione con la copertura. Puro: il file JSON lo importa il chiamante (il browser al primo focus, il server solo per ?luogo=).
 import { slugify } from './event';
 import type { ChosenPlace } from './geo';
 import type { CoverageRegion } from './coverageTypes';
+import { fold } from './text';
 
 /** Riga del file: [nome, nome altra lingua|'', sigla, indice regione, lat, lng, popolazione, slug|'' (se diverso da slugify(nome))]. */
 export interface RawComuni {
@@ -28,15 +29,8 @@ export interface Comune {
 	short: string[];
 }
 
-/** Senza accenti, minuscolo; apostrofi, punti e trattini diventano spazi ("Reggio nell'Emilia" = "reggio nell emilia"). */
-export const fold = (s: string) =>
-	s
-		.normalize('NFD')
-		.replace(/[̀-ͯ]/g, '')
-		.toLowerCase()
-		.replace(/['’`´.-]/g, ' ')
-		.replace(/\s+/g, ' ')
-		.trim();
+// `fold` vive in text.ts; si riesporta da qui perché places, geocodeResults e i test la importano da `comuni`.
+export { fold };
 
 const SAINT = new Set(['san', 'santa', 'santo', 'sant', 'santi', 'ss', 's']);
 /** "san giovanni" → "s giovanni": "S. Giovanni", "Sant'Angelo" e "San Giovanni" si equivalgono. Parte dal testo già normalizzato. */

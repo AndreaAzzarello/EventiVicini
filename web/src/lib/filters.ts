@@ -2,6 +2,7 @@ import { parseDay, windowRange, type DateWindow } from './dates';
 import { CATEGORIES, compareEvents, isForKids, isFree, type Category, type Event } from './event';
 import { DEFAULT_RADIUS_KM, RADII_KM, distanceKm, type LatLng } from './geo';
 import type { Grouping } from './sections';
+import { deaccent } from './text';
 
 export interface Filter {
 	q: string;
@@ -63,12 +64,6 @@ export function filterToParams(f: Filter): URLSearchParams {
 	return p;
 }
 
-const norm = (s: string) =>
-	s
-		.normalize('NFD')
-		.replace(/[̀-ͯ]/g, '')
-		.toLowerCase();
-
 /** Intervallo da cui raggruppare la lista con un filtro di date (Domani, Weekend, 7 giorni, Scegli date); null senza filtro o con «Oggi». */
 export function groupingFor(f: Filter, now: number): Grouping | null {
 	if (f.when === 'any' || f.when === 'today') return null;
@@ -80,7 +75,7 @@ export function groupingFor(f: Filter, now: number): Grouping | null {
  *  Con un filtro di date gli eventi già iniziati contano dall'inizio dell'intervallo, non da adesso (stessa regola di `sections`). */
 export function applyFilter(events: Event[], f: Filter, now: number, origin: LatLng | null): Event[] {
 	const range = windowRange(f.when, now, f.from, f.to);
-	const q = norm(f.q.trim());
+	const q = deaccent(f.q.trim());
 	return events
 		.filter((e) => {
 			if (e.endTime < now) return false;
@@ -88,7 +83,7 @@ export function applyFilter(events: Event[], f: Filter, now: number, origin: Lat
 			if (f.free && !isFree(e)) return false;
 			if (f.kids && !isForKids(e)) return false;
 			if (f.category && e.category !== f.category) return false;
-			if (q && !norm(`${e.title} ${e.shortDescription} ${e.venueName} ${e.address} ${e.city}`).includes(q))
+			if (q && !deaccent(`${e.title} ${e.shortDescription} ${e.venueName} ${e.address} ${e.city}`).includes(q))
 				return false;
 			return !origin || distanceKm(origin, e) <= f.radiusKm;
 		})
