@@ -42,6 +42,28 @@ def test_record_reali_diventano_eventi_con_comune_italiano():
     assert len({e["id"] for e in evs}) == 8
 
 
+#: chiavi di un evento ODH oggi: il contentHash dipende da chiavi e valori, quindi un evento senza sito dell'organizzatore
+#: (#74) deve restare con queste chiavi, senza `infoUrl` nemmeno vuoto, altrimenti si riscrive senza motivo
+ODH_KEYS = {"id", "title", "shortDescription", "category", "priceType", "startTime", "endTime", "venueName", "address",
+            "lat", "lng", "imageUrl", "ticketUrl", "tags", "source", "sourceUrl", "approxLocation", "_geocode", "_place"}
+
+
+def _has_site(item: dict) -> bool:
+    contact = item.get("ContactInfos") or {}
+    return any(isinstance(v, dict) and str(v.get("Url") or "").strip() for v in contact.values())
+
+
+def test_caratterizzazione_eventi_senza_sito_restano_con_le_stesse_chiavi():
+    senza = [i for i in items() if not _has_site(i)]
+    assert len(senza) == 2, "la fixture ha due record senza sito dell'organizzatore"
+    evs = [ev for i in senza if (ev := convert(i))]
+    assert evs, "almeno uno dei due diventa un evento"
+    for ev in evs:
+        assert set(ev) == ODH_KEYS
+    # tutti gli eventi della fixture condividono lo stesso insieme di chiavi di base
+    assert all(ODH_KEYS <= set(ev) for i in items() if (ev := convert(i)))
+
+
 def test_alias_tedesco_dal_registro():
     ev = convert(items()[0])
     ev.update(city=ev["_place"]["city"], citySlug=ev["_place"]["citySlug"], province="BZ", region="Trentino-Alto Adige")
