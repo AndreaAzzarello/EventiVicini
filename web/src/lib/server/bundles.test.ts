@@ -26,6 +26,21 @@ describe('rowToEvent', () => {
 	});
 });
 
+describe('rowToEvent: infoUrl (#74)', () => {
+	const row = (n: number, infoUrl = 'https://www.prad.info/') => FIELDS.slice(0, n).map((f) => ({ id: 'a1', title: 'Jazz', startTime: 1, endTime: 2, category: 'music', infoUrl })[f] ?? '');
+	it('riga nuova: sito dell\'organizzatore', () => {
+		expect(rowToEvent(row(FIELDS.length)).infoUrl).toBe('https://www.prad.info/');
+	});
+	it('riga di un bundle scritto prima (22 campi): nessun sito', () => {
+		expect(FIELDS.indexOf('infoUrl')).toBe(22);
+		expect(rowToEvent(row(22)).infoUrl).toBeUndefined();
+	});
+	it('stringa vuota o schema non http(s): non valorizzato', () => {
+		expect(rowToEvent(row(FIELDS.length, '')).infoUrl).toBeUndefined();
+		expect(rowToEvent(row(FIELDS.length, 'javascript:alert(1)')).infoUrl).toBeUndefined();
+	});
+});
+
 describe('rowToEvent: scale piccole (#95)', () => {
 	const cols = (n: number) => FIELDS.slice(0, n).map((f) => ({ id: 'a1', title: 'Jazz', startTime: 1, endTime: 2, category: 'music', imageUrl: 'https://c.it/image-800-aa.jpeg' })[f] ?? '');
 	it('riga nuova: mini e preview', () => {

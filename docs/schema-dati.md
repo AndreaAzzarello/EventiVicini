@@ -145,6 +145,7 @@ Il tipo è `Event` in `web/src/lib/event.ts`. I campi modificabili da form sono 
 | `cityAlt` | stringa, 0-80 | nome nell'altra lingua dei comuni bilingui (Bozen, Aoste) |
 | `longRunning` | booleano | dura più di 14 giorni (`LONG_RUNNING_DAYS`). `fromData` lo ricalcola dalle date |
 | `createdAt`, `updatedAt` | intero, ms | scritti dall'importer e da `saveEvent`. `createdAt` si conserva negli aggiornamenti |
+| `infoUrl` | testo, link http(s), max 500 | sito dell'organizzatore (#74), scritto solo dall'adapter Open Data Hub da `ContactInfos.Url` (it, de, en). Assente, mai vuoto, se la fonte non lo dà: così il `contentHash` degli altri eventi non cambia. Regole: `optUrl`, come `ticketUrl`. `fromData` lo filtra con `safeUrl`, la scheda evento lo mostra come «Sito dell'organizzatore» (link in uscita, `rel="noopener noreferrer nofollow"`), `saveEvent` lo conserva. Nei bundle sta in coda a `FIELDS` |
 
 ### Campi scritti solo dall'importer
 
@@ -158,7 +159,7 @@ Non passano dalle regole (Admin SDK).
 | `removedAt` | ms. Al secondo giro senza l'evento: il Worker lo nasconde (`visible` in `firestore.ts`), `cleanup.py` lo cancella dopo 30 giorni |
 | `imageMiniUrl`, `imagePreviewUrl` | scale Plone con l'hash nell'URL, solo per le miniature. `saveEvent` non le riscrive |
 
-Le regole ammettono per `events` esattamente `eventKeys()` più `source`, `sourceUrl`, `approxLocation`, `locality`, `cityAlt`, `longRunning`, `createdAt`, `updatedAt`, `contentHash`, `importRegion`, `missingRuns` e `removedAt`. `imageMiniUrl` e `imagePreviewUrl` non ci sono: un `setDoc` dal browser che li includesse verrebbe respinto, ma `saveEvent` non li scrive mai.
+Le regole ammettono per `events` esattamente `eventKeys()` più `source`, `sourceUrl`, `approxLocation`, `locality`, `cityAlt`, `longRunning`, `createdAt`, `updatedAt`, `contentHash`, `importRegion`, `missingRuns`, `removedAt` e `infoUrl`. `imageMiniUrl` e `imagePreviewUrl` non ci sono: un `setDoc` dal browser che li includesse verrebbe respinto, ma `saveEvent` non li scrive mai.
 
 `fromData` (`event.ts`) applica i default in lettura: categoria `other`, prezzo `unknown`, `source` `manual`. Ignora i campi interni, come il vecchio `submittedBy`.
 

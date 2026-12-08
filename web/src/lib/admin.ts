@@ -1,5 +1,5 @@
 // Operazioni dell'admin. Le regole Firestore le ricontrollano tutte (email admin verificata).
-import { EVENT_KEYS, LONG_RUNNING_DAYS, fromData, linkKey, normalizeLink, type Event, type EventInput } from './event';
+import { EVENT_KEYS, LIMITS, LONG_RUNNING_DAYS, fromData, linkKey, normalizeLink, type Event, type EventInput } from './event';
 import { session } from './session.svelte';
 import { reportFromSnap, type Report } from './reports';
 import { fromSnap, type Submission } from './submissions';
@@ -44,6 +44,8 @@ export async function saveEvent(id: string | null, input: EventInput): Promise<s
 		...(old?.locality && input.city === old.city ? { locality: old.locality } : {}),
 		// Il nome nell'altra lingua (comuni bilingui, scritto dall'importer) segue lo stesso criterio: stesso comune, si tiene (#46).
 		...(typeof old?.cityAlt === 'string' && old.cityAlt && input.city === old.city ? { cityAlt: old.cityAlt } : {}),
+		// Sito dell'organizzatore (Open Data Hub, #74): non è nel form, si tiene com'era se rispetta ancora optUrl (altrimenti le regole rifiuterebbero tutto il salvataggio).
+		...(typeof old?.infoUrl === 'string' && old.infoUrl.length <= LIMITS.url && /^https?:\/\/\S+$/.test(old.infoUrl) ? { infoUrl: old.infoUrl } : {}),
 		...(long ? { longRunning: true } : {})
 	}); // niente submittedBy: un evento vecchio che lo aveva lo perde alla prima modifica
 	return ref.id;

@@ -4,7 +4,7 @@ import { EVENT_KEYS, fromData } from './event';
 // Dati personali: ciò che le API pubbliche (/api/events, /api/citta, bundle, sitemap) possono restituire di un evento è solo ciò che
 // esce da fromData. Un campo privato scritto per errore nel documento Firestore non deve arrivare al browser.
 const PRIVATE = ['ownerId', 'submittedBy', 'email', 'uid', 'userId', 'authorEmail', 'ip', 'token', 'reporter', 'reportedBy'];
-const ALLOWED = new Set<string>([...EVENT_KEYS, 'id', 'source', 'sourceUrl', 'imageMiniUrl', 'imagePreviewUrl', 'locality', 'cityAlt', 'longRunning', 'approxLocation', 'contentHash', 'createdAt', 'updatedAt']);
+const ALLOWED = new Set<string>([...EVENT_KEYS, 'id', 'source', 'sourceUrl', 'imageMiniUrl', 'imagePreviewUrl', 'infoUrl', 'locality', 'cityAlt', 'longRunning', 'approxLocation', 'contentHash', 'createdAt', 'updatedAt']);
 
 describe('fromData: nessun campo privato in uscita', () => {
 	const raw = { title: 'T', startTime: 10, ...Object.fromEntries(PRIVATE.map((k) => [k, `valore-${k}`])), qualcosaDiNuovo: 'x' };
