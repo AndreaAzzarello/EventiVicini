@@ -71,6 +71,37 @@ describe('saveEvent e cityAlt', () => {
 	});
 });
 
+describe('saveEvent e infoUrl (#74)', () => {
+	beforeEach(() => {
+		saved.data = undefined;
+		old = { source: 'scraper', createdAt: 5, startTime: 1_000, endTime: 2_000, city: 'Bolzano', infoUrl: 'http://www.eggental.com/' };
+	});
+
+	it('lo conserva anche se l’admin sposta l’evento in un altro comune (non dipende dal comune)', async () => {
+		await saveEvent('e1', input());
+		expect(saved.data?.infoUrl).toBe('http://www.eggental.com/');
+		await saveEvent('e1', input({ city: 'Merano', citySlug: 'merano' }));
+		expect(saved.data?.infoUrl).toBe('http://www.eggental.com/');
+	});
+
+	it('non lo inventa su un evento che non lo aveva, né su uno nuovo', async () => {
+		old = { source: 'manual', city: 'Bolzano' };
+		await saveEvent('e1', input());
+		expect(saved.data).not.toHaveProperty('infoUrl');
+		old = undefined;
+		await saveEvent(null, input());
+		expect(saved.data).not.toHaveProperty('infoUrl');
+	});
+
+	it('un valore che le regole rifiuterebbero non passa: il salvataggio non fallisce per colpa sua', async () => {
+		for (const bad of [5, '', 'javascript:alert(1)', 'HTTP://x.it', 'https://x.it/a b', 'https://x.it/' + 'a'.repeat(488)]) { // l'ultimo: 501 caratteri
+			old = { source: 'scraper', city: 'Bolzano', infoUrl: bad };
+			await saveEvent('e1', input());
+			expect(saved.data, String(bad)).not.toHaveProperty('infoUrl');
+		}
+	});
+});
+
 describe('approve e link alla fonte', () => {
 	const sub = (over = {}) => ({ ...(input() as object), id: 's1', ownerId: 'u1', status: 'pending', createdAt: 1, ...over }) as never;
 

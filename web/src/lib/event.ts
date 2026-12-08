@@ -77,6 +77,8 @@ export interface Event extends EventInput {
 	/** Plone: scale mini (200 px) e preview (400 px) con l'hash nell'URL (cache di 1 anno), scritte dall'importer (#95). Solo per le miniature. */
 	imageMiniUrl?: string;
 	imagePreviewUrl?: string;
+	/** Sito dell'organizzatore (Open Data Hub, #74): link in uscita, http o https. Assente se la fonte non lo dà. */
+	infoUrl?: string;
 	createdAt?: number;
 	updatedAt?: number;
 }
@@ -123,6 +125,8 @@ export function fromData(id: string, m: Record<string, unknown>): Event {
 		cityAlt: str(m.cityAlt) || undefined,
 		imageMiniUrl: safeImageUrl(str(m.imageMiniUrl)) || undefined,
 		imagePreviewUrl: safeImageUrl(str(m.imagePreviewUrl)) || undefined,
+		// Il controllo prima di safeUrl evita un `new URL('')` che lancia, per ogni riga dei bundle senza sito (limite CPU del Worker)
+		infoUrl: (m.infoUrl ? safeUrl(str(m.infoUrl)) : '') || undefined,
 		longRunning: m.longRunning === true || endMs - start > LONG_RUNNING_DAYS * 86_400_000,
 		createdAt: m.createdAt == null ? undefined : num(m.createdAt),
 		updatedAt: m.updatedAt == null ? undefined : num(m.updatedAt)
@@ -134,6 +138,15 @@ export function safeUrl(s: string): string {
 	try {
 		const u = new URL(s.trim());
 		return (u.protocol === 'https:' || u.protocol === 'http:') && u.host ? u.href : '';
+	} catch {
+		return '';
+	}
+}
+
+/** Host di un link senza «www.», per mostrarlo come testo del collegamento; stringa vuota se non è un URL. */
+export function hostLabel(url: string): string {
+	try {
+		return new URL(url).hostname.replace(/^www\./, '');
 	} catch {
 		return '';
 	}

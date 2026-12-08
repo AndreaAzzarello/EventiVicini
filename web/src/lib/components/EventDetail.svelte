@@ -9,13 +9,14 @@
 	import { CATEGORY_ICONS } from '$lib/categoryIcons';
 	import Baby from '@lucide/svelte/icons/baby';
 	import Calendar from '@lucide/svelte/icons/calendar';
+	import Globe from '@lucide/svelte/icons/globe';
 	import Link2 from '@lucide/svelte/icons/link-2';
 	import MapPin from '@lucide/svelte/icons/map-pin';
 	import Navigation from '@lucide/svelte/icons/navigation';
 	import Plus from '@lucide/svelte/icons/plus';
 	import Share2 from '@lucide/svelte/icons/share-2';
 	import Ticket from '@lucide/svelte/icons/ticket';
-	import { CATEGORIES, PRICE_TYPES, cityPath, eventPath, eventSource, type Event, isForKids, runningLabel, ticketLabel, ticketsOffSale, ticketVendor } from '$lib/event';
+	import { CATEGORIES, PRICE_TYPES, cityPath, eventPath, eventSource, hostLabel, type Event, isForKids, runningLabel, ticketLabel, ticketsOffSale, ticketVendor } from '$lib/event';
 	import { fmtNum } from '$lib/format';
 	import { distanceKm, type ChosenPlace } from '$lib/geo';
 	import { imageFallback } from '$lib/imageFallback';
@@ -45,6 +46,8 @@
 	const sourceRel = $derived(source.ugc ? 'noopener noreferrer nofollow ugc' : 'noopener noreferrer');
 	// Open Data Hub non dà una pagina leggibile dell'evento (la fonte rimanda al portale): niente «sito ufficiale» che non c'è
 	const fromOpenData = $derived(source.href === 'https://opendatahub.com/');
+	// Sito dell'organizzatore (Open Data Hub, #74): link di terzi in uscita, come i biglietti rel nofollow; il testo è l'host
+	const infoHost = $derived(e.infoUrl ? hostLabel(e.infoUrl) : '');
 	const vendor = $derived(e.ticketUrl ? ticketVendor(e.ticketUrl) : null);
 	const offSale = $derived(ticketsOffSale(e));
 	// Biglietti acquistabili: nella scheda sovrapposta sono l'azione principale; senza, lo è «Aggiungi al calendario».
@@ -179,6 +182,12 @@
 					<dt><Link2 size={20} aria-hidden="true" /> Fonte</dt>
 					<dd>{@render fonteBody()}</dd>
 				</div>
+				{#if e.infoUrl && infoHost}
+					<div>
+						<dt><Globe size={20} aria-hidden="true" /> Sito dell’organizzatore</dt>
+						<dd><a href={e.infoUrl} target="_blank" rel="noopener noreferrer nofollow">{infoHost}</a></dd>
+					</div>
+				{/if}
 			{/if}
 		</dl>
 	</section>
@@ -206,7 +215,7 @@
 		{#if vendor && !offSale}I biglietti li vende {vendor}: il pulsante apre il suo sito, dove valgono le sue condizioni.{/if}
 	</p>
 
-	{#if panel}<p class="fonte muted">Fonte: {@render fonteBody()}</p>{/if}
+	{#if panel}<p class="fonte muted">Fonte: {@render fonteBody()}{#if e.infoUrl && infoHost} · <a href={e.infoUrl} target="_blank" rel="noopener noreferrer nofollow">Sito dell’organizzatore</a>{/if}</p>{/if}
 
 	<div class="report-row">
 		<ReportDialog eventId={e.id} title={e.title} {contact} />

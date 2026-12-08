@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { romeTime } from './dates';
-import { PRICE_TYPES, compareEvents, linkKey, normalizeLink, validateSourceLink, eventSource, eventPath, fromData, runningLabel, idFromSlug, parseTags, safeImageUrl, safeUrl, slugify, ticketLabel, ticketVendor, ticketsOffSale, validateEvent, type EventInput } from './event';
+import { PRICE_TYPES, compareEvents, linkKey, normalizeLink, validateSourceLink, eventSource, eventPath, fromData, hostLabel, runningLabel, idFromSlug, parseTags, safeImageUrl, safeUrl, slugify, ticketLabel, ticketVendor, ticketsOffSale, validateEvent, type EventInput } from './event';
 
 const sample = (over: Partial<EventInput> = {}): EventInput => ({
 	title: 'Concerto in piazza',
@@ -133,6 +133,34 @@ describe('fromData: immagini solo https, link invariati', () => {
 		expect(e.imageUrl).toBe('');
 		expect(e.imageMiniUrl).toBeUndefined();
 		expect(e.imagePreviewUrl).toBeUndefined();
+	});
+});
+
+describe('fromData: infoUrl, il sito dell\'organizzatore (#74)', () => {
+	const read = (v: unknown) => fromData('x', { title: 'T', startTime: 10, infoUrl: v }).infoUrl;
+	it('http e https restano com\'erano (è un link in uscita, non una sottorisorsa)', () => {
+		expect(read('https://www.prad.info/eventi')).toBe('https://www.prad.info/eventi');
+		expect(read('http://www.eggental.com/')).toBe('http://www.eggental.com/');
+	});
+	it('altri schemi, testo che non è un URL, valori non testo: assente', () => {
+		for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'ftp://x.it', 'www.senza-schema.it', '', '   ', 5, null, undefined, {}]) {
+			expect(read(bad), String(bad)).toBeUndefined();
+		}
+	});
+	it('assente nel documento: undefined, nessuna chiave inventata con stringa vuota', () => {
+		expect(fromData('x', { title: 'T', startTime: 10 }).infoUrl).toBeUndefined();
+	});
+});
+
+describe('hostLabel', () => {
+	it('host senza www, per il testo del collegamento', () => {
+		expect(hostLabel('https://www.prad.info/eventi?x=1')).toBe('prad.info');
+		expect(hostLabel('http://eggental.com')).toBe('eggental.com');
+		expect(hostLabel('https://turismo.it:8080/a')).toBe('turismo.it');
+	});
+	it('non un URL: stringa vuota', () => {
+		expect(hostLabel('')).toBe('');
+		expect(hostLabel('non un url')).toBe('');
 	});
 });
 
