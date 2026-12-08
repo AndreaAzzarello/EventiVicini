@@ -2,7 +2,21 @@ name: Ricontrollo fonti
 
 # Ogni domenica sera rifà il dry-run dei comuni respinti con "nessun evento futuro valido" (spesso fuori stagione)
 # e attiva quelli che ora rispettano tutte le condizioni della regola (vedi activate.py e README, sezione 9).
-# Il workflow aggiorna sources/*.csv, rigenera la tabella delle licenze (web/src/lib/data/fonti-licenze.ts) e fa il commit da sé: l'import del mattino li trova già attivi.
+# Se qualcosa cambia, aggiorna sources/*.csv, rigenera la tabella delle licenze (web/src/lib/data/fonti-licenze.ts) e
+# NON spinge su main (#49): committa sul ramo fisso bot/ricontrollo-fonti, apre (o aggiorna) una pull request,
+# aspetta che i check web, rules e importer di ci.yml siano verdi e solo allora abilita l'auto-merge in squash.
+#
+# Due job, perché il confine di sicurezza tra codice di terzi e PAT è il runner, non lo step:
+# - recheck: pip, activate.py, pytest, tabella. Codice di terzi e HTML dei siti comunali. Mai il PAT (tranne la
+#   Verifica iniziale, che gira prima di qualunque codice di terzi). Consegna il commit come bundle git (artifact).
+# - pubblica: runner nuovo, nessun Python, nessun codice del repo. Controlla che il commit tocchi solo CSV e tabella,
+#   poi usa il PAT per push del ramo, PR, attesa dei check e auto-merge.
+# Token (privilegio minimo):
+# - GITHUB_TOKEN: sola lettura (checkout, elenco delle PR, check-run). Non scrive e non avvia altri workflow.
+# - RECHECK_PAT (fine-grained, solo questo repo, Contents e Pull requests in lettura e scrittura, dura un anno):
+#   push del ramo, create/edit/close della PR e merge. Un push o una PR fatti con questo PAT avviano ci.yml.
+#   Rinnovo: gh secret set RECHECK_PAT (vedi docs/importer.md).
+# Senza il ruleset su main (PR e check obbligatori) l'auto-merge unirebbe subito: per questo l'attesa dei check sta qui.
 on:
   schedule:
     # Domenica alle 22:00 UTC: 23:00 in Italia con l'ora solare, 00:00 del lunedì con l'ora legale; comunque prima dell'import.
@@ -10,16 +24,22 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Solo riepilogo, senza modificare i CSV né fare il commit"
+        description: "Solo riepilogo, senza modificare i CSV né creare ramo o PR"
         type: boolean
         default: false
 
 permissions:
-  contents: write # solo per il commit di tools/importer/sources
+  contents: read
+  pull-requests: read # gh pr list
+  checks: read # check-run del commit (attesa CI)
 
 concurrency:
   group: recheck-sources
   cancel-in-progress: false
+
+env:
+  BRANCH: bot/ricontrollo-fonti
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   recheck:
@@ -29,8 +49,41 @@ jobs:
     defaults:
       run:
         working-directory: tools/importer
+    outputs:
+      publish: ${{ steps.prep.outputs.publish }}
+      msg: ${{ steps.prep.outputs.msg }}
+      riepilogo: ${{ steps.prep.outputs.riepilogo }}
+      sha: ${{ steps.prep.outputs.sha }}
+    env:
+      TABLE: ../../web/src/lib/data/fonti-licenze.ts
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # serve la storia per il rebase su origin/main
+          persist-credentials: false # nessuna credenziale in .git/config
+
+      # Si fallisce subito (non dopo 2 ore di ricontrollo) se la pubblicazione non può riuscire.
+      # Unico step di questo job con il PAT: gira prima di qualunque codice di terzi (pip, activate.py).
+      - name: Verifica di RECHECK_PAT
+        if: ${{ !inputs.dry_run }}
+        env:
+          HAS_PAT: ${{ secrets.RECHECK_PAT != '' }}
+          GH_TOKEN: ${{ secrets.RECHECK_PAT }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "::error title=Ricontrollo::lanciato da '${GITHUB_REF_NAME}': la PR parte solo da main (usa dry_run per provare un altro ramo)"
+            exit 1
+          fi
+          if [ "$HAS_PAT" != "true" ]; then
+            echo "::error title=Ricontrollo::il segreto RECHECK_PAT manca: crealo con gh secret set RECHECK_PAT"
+            exit 1
+          fi
+          # Prova solo che il token è valido e vede il repo; il permesso di scrittura lo prova il push nel job pubblica.
+          if ! gh api "repos/${GITHUB_REPOSITORY}" --jq '.full_name' > /dev/null 2>&1; then
+            echo "::error title=Ricontrollo::RECHECK_PAT scaduto, revocato o non valido: rinnovalo con gh secret set RECHECK_PAT (docs/importer.md)"
+            exit 1
+          fi
 
       - uses: actions/setup-python@v6
         with:
@@ -62,44 +115,239 @@ jobs:
       - name: Tabella licenze dai CSV
         run: python build_source_licenses.py
 
-      # Unico controllo di parità sui commit del bot: il push con GITHUB_TOKEN non avvia ci.yml.
+      # Controllo di parità prima di pubblicare: la PR ha poi la CI completa, ma qui si ferma subito un errore evidente.
       - name: Parità tabella-CSV
         run: python -m pytest -q tests/test_source_licenses.py
 
-      - name: Commit dei CSV e della tabella
+      - name: Modalità dry_run
+        if: ${{ inputs.dry_run }}
+        run: echo "dry_run: nessun ramo né PR (rigenerazione e parità eseguite)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit e rebase
+        id: prep
         if: ${{ !inputs.dry_run }}
-        env:
-          TABLE: ../../web/src/lib/data/fonti-licenze.ts
         run: |
+          set -euo pipefail
           git add sources "$TABLE"
           if git diff --cached --quiet; then
             echo "Nessuna fonte nuova da attivare." >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if git diff --cached --quiet -- sources; then
             msg="Ricontrollo settimanale: tabella licenze rigenerata dai CSV"
+            riepilogo="Tabella licenze rigenerata dai CSV."
           else
             n=$(git diff --cached -U0 sources | grep -c '^+.*;attivo;' || true)
             msg="Ricontrollo settimanale: attivate $n fonti ora con eventi futuri"
+            riepilogo="Attivate $n fonti ora con eventi futuri."
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
           git commit -m "$msg"
+
           # main può essere cambiato durante il ricontrollo: in caso di conflitto nessun push (l'import non si blocca).
-          if ! git pull --rebase origin "${GITHUB_REF_NAME}"; then
+          git fetch origin main
+          if ! git rebase origin/main; then
             git rebase --abort
-            echo "::error title=Ricontrollo::conflitto con ${GITHUB_REF_NAME}, nessun push: le attivazioni si rifanno la settimana prossima"
+            echo "::error title=Ricontrollo::conflitto con main, nessun push: le attivazioni si rifanno la settimana prossima"
             exit 1
+          fi
+          # Se dopo il rebase main contiene già le stesse modifiche il commit sparisce: niente da pubblicare.
+          if [ -z "$(git rev-list origin/main..HEAD)" ]; then
+            echo "Nessuna fonte nuova da attivare (main contiene già le modifiche)." >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           # I CSV uniti dopo il rebase possono dare un'altra tabella: si rigenera e si ricontrolla prima del push.
           python build_source_licenses.py
           if ! git diff --quiet -- "$TABLE"; then
             git add "$TABLE"
-            if [ -n "$(git log --oneline "origin/${GITHUB_REF_NAME}..HEAD")" ]; then
-              git commit --amend --no-edit
-            else
-              git commit -m "Ricontrollo settimanale: tabella licenze rigenerata dai CSV"
-            fi
+            git commit --amend --no-edit
           fi
           python -m pytest -q tests/test_source_licenses.py
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+          # Il commit viaggia come bundle: lo sha su cui si è verificata la parità è lo stesso che si pubblica.
+          git bundle create "$RUNNER_TEMP/ricontrollo.bundle" "$BRANCH" ^origin/main
+          {
+            echo "publish=true"
+            echo "msg=$msg"
+            echo "riepilogo=$riepilogo"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v6
+        if: ${{ steps.prep.outputs.publish == 'true' }}
+        with:
+          name: ricontrollo-bundle
+          path: ${{ runner.temp }}/ricontrollo.bundle
+          retention-days: 1
+          if-no-files-found: error
+
+  # Runner nuovo: nessun Python, nessun codice del repo. Il PAT sta solo qui.
+  pubblica:
+    needs: recheck
+    if: ${{ !inputs.dry_run && needs.recheck.outputs.publish != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45 # fino a 28 minuti di attesa della CI
+    env:
+      SHA: ${{ needs.recheck.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        if: ${{ needs.recheck.outputs.publish == 'true' }}
+        with:
+          name: ricontrollo-bundle
+          path: ${{ runner.temp }}/bundle
+
+      # Il codice di terzi ha già girato nel job recheck: qui si accetta solo un commit che tocca soltanto i CSV delle
+      # fonti e la tabella, un solo commit sopra main. Altrimenti nessun push. Senza PAT nell'env.
+      - name: Controllo del commit
+        if: ${{ needs.recheck.outputs.publish == 'true' }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/bundle/ricontrollo.bundle"
+          git bundle verify "$bundle"
+          git fetch "$bundle" "refs/heads/${BRANCH}:refs/heads/${BRANCH}"
+          if [ "$(git rev-parse "refs/heads/${BRANCH}")" != "$SHA" ]; then
+            echo "::error title=Ricontrollo::il bundle non contiene il commit verificato (${SHA:0:7}): nessun push"
+            exit 1
+          fi
+          git fetch origin main
+          if [ "$(git rev-list --count "origin/main..${SHA}")" != "1" ]; then
+            echo "::error title=Ricontrollo::il commit non è esattamente uno sopra main (main si è mosso in modo inatteso): nessun push"
+            exit 1
+          fi
+          git checkout "$BRANCH"
+          while IFS= read -r f; do
+            if [[ "$f" =~ ^tools/importer/sources/[^/]+\.csv$ ]] || [ "$f" = "web/src/lib/data/fonti-licenze.ts" ]; then
+              continue
+            fi
+            echo "::error title=Ricontrollo::il commit tocca un file non ammesso (${f}): nessun push"
+            exit 1
+          done < <(git -c core.quotepath=off diff --name-only "${SHA}^" "${SHA}")
+
+      - name: Pubblica ramo e PR
+        id: publish
+        if: ${{ needs.recheck.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.RECHECK_PAT }}
+          MSG: ${{ needs.recheck.outputs.msg }}
+          RIEPILOGO: ${{ needs.recheck.outputs.riepilogo }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          data=$(TZ=Europe/Rome date '+%d/%m/%Y alle %H:%M')
+
+          # Push con il credential helper di gh: il token non finisce in URL, config git o log.
+          # --force-with-lease esplicito: sostituisce solo il ramo della settimana scorsa e solo se non è cambiato nel frattempo.
+          remote_sha=$(git ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)
+          if ! git -c credential.helper= -c "credential.helper=!gh auth git-credential" \
+              push --force-with-lease="refs/heads/$BRANCH:$remote_sha" origin "HEAD:refs/heads/$BRANCH"; then
+            echo "::error title=Ricontrollo::push del ramo ${BRANCH} non riuscito (RECHECK_PAT scaduto o senza Contents in scrittura, o ramo modificato da altri): nessuna PR"
+            exit 1
+          fi
+
+          body="$RUNNER_TEMP/pr-body.md"
+          {
+            echo "Ricontrollo settimanale delle fonti del ${data} (ora italiana)."
+            echo
+            echo "$RIEPILOGO"
+            echo
+            echo "Il workflow ha aggiornato tools/importer/sources/*.csv, rigenerato web/src/lib/data/fonti-licenze.ts e verificato la parità con i CSV."
+            echo "La PR si unisce da sola in squash quando i check web, rules e importer sono verdi. Se uno fallisce resta aperta e non si unisce."
+            echo
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > "$body"
+
+          existing=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "$MSG" --body-file "$body"
+            pr="$existing"
+            echo "PR #${pr} aggiornata (ramo ${BRANCH}): ${RIEPILOGO}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url=$(gh pr create --base main --head "$BRANCH" --title "$MSG" --body-file "$body")
+            pr="${url##*/}"
+            echo "PR #${pr} creata (ramo ${BRANCH}): ${RIEPILOGO}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      # Nessuna differenza: se resta aperta la PR della settimana scorsa, contiene CSV superati e si chiude.
+      - name: Chiudi la PR superata
+        if: ${{ needs.recheck.outputs.publish == 'false' }}
+        env:
+          GH_TOKEN: ${{ secrets.RECHECK_PAT }}
+        run: |
+          set -euo pipefail
+          data=$(TZ=Europe/Rome date '+%d/%m/%Y')
+          existing=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr close "$existing" --delete-branch \
+              --comment "Superata: il ricontrollo del ${data} non trova differenze con main. Chiusa dal workflow."
+            echo "PR #${existing} della settimana scorsa chiusa perché superata." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Senza ruleset `gh pr merge --auto` su una PR già unibile unisce subito: i check si aspettano qui, per commit esatto
+      # (non per PR: dopo un force-push la PR potrebbe mostrare per un attimo i check del commit vecchio).
+      - name: Attesa CI (web, rules, importer)
+        if: ${{ steps.publish.outputs.pr != '' }}
+        timeout-minutes: 30
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.publish.outputs.pr }}
+        run: |
+          set -euo pipefail
+          scadenza=$((SECONDS + 1680))
+          while true; do
+            json=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100")
+            tutti_ok=true
+            elenco=""
+            for nome in web rules importer; do
+              stato=$(echo "$json" | jq -r --arg n "$nome" '
+                [.check_runs[] | select(.name == $n and .app.slug == "github-actions")] | sort_by(.id) | last
+                | if . == null then "attesa"
+                  elif .status != "completed" then "attesa"
+                  elif .conclusion == "success" then "ok"
+                  else "ko:" + (.conclusion // "?") end')
+              elenco="${elenco} ${nome}=${stato}"
+              case "$stato" in
+                ok) ;;
+                attesa) tutti_ok=false ;;
+                *)
+                  echo "::error title=Ricontrollo::il check ${nome} non è passato (${stato#ko:}): la PR #${PR} resta aperta, nessun merge"
+                  echo "CI rossa su PR #${PR}: check ${nome} ${stato#ko:}. La PR resta aperta." >> "$GITHUB_STEP_SUMMARY"
+                  exit 1
+                  ;;
+              esac
+            done
+            echo "Check su ${SHA:0:7}:${elenco}"
+            if [ "$tutti_ok" = true ]; then
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$scadenza" ]; then
+              echo "::error title=Ricontrollo::i check non sono finiti in 28 minuti (${elenco# }): la PR #${PR} resta aperta senza auto-merge, uniscila a mano se la CI è verde"
+              echo "Attesa CI scaduta su PR #${PR}: nessun auto-merge." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            sleep 20
+          done
+
+      - name: Auto-merge (squash)
+        if: ${{ steps.publish.outputs.pr != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.RECHECK_PAT }}
+          PR: ${{ steps.publish.outputs.pr }}
+        run: |
+          set -euo pipefail
+          # --match-head-commit: si unisce solo il commit di cui si sono controllati i check.
+          if ! gh pr merge "$PR" --auto --squash --match-head-commit "$SHA"; then
+            echo "::error title=Ricontrollo::auto-merge della PR #${PR} non riuscito (PAT senza Pull requests in scrittura, o la PR è cambiata): la PR resta aperta"
+            exit 1
+          fi
+          stato=$(gh pr view "$PR" --json state,autoMergeRequest --jq '"stato=" + .state + ", auto-merge=" + (if .autoMergeRequest == null then "no" else "si" end)')
+          echo "PR #${PR}: ${stato}" | tee -a "$GITHUB_STEP_SUMMARY"
