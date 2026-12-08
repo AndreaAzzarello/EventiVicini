@@ -94,7 +94,9 @@ jobs:
           cache: pip
           cache-dependency-path: tools/importer/requirements.txt
       - run: pip install -r requirements.txt
-      - run: python -m pytest -q tests
+      # Il test di parità tabella-CSV (fonti-licenze.ts) è bloccante solo in ci.yml: qui non deve fermare l'import.
+      # Se rinomini il test aggiorna questo id: --deselect con un id inesistente non dà errore.
+      - run: python -m pytest -q tests --deselect tests/test_source_licenses.py::test_il_file_del_web_coincide_con_i_csv
       # Regioni con almeno una fonte attiva e quote per job: le soglie giornaliere si dividono tra i job.
       # Ogni regione si riconcilia con Firestore in un giorno fisso della settimana (ci_report.reconcile_days).
       # Eventi per regione dell'ultimo import (scritti dal job cleanup): fissano il minimo di letture di ogni job.
