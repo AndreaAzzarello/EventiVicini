@@ -180,13 +180,22 @@ def test_bump_version_aggiorna_solo_la_version_senza_toccare_la_copertura():
 
 def test_le_scale_piccole_sono_in_coda_ai_campi_e_le_righe_vecchie_restano_valide():
     # #95: FIELDS cresce in coda, quindi un bundle scritto prima (20 campi) si legge ancora e non sposta nessun indice
-    assert bundles.FIELDS[-2:] == ["imageMiniUrl", "imagePreviewUrl"]
+    assert bundles.FIELDS[20:22] == ["imageMiniUrl", "imagePreviewUrl"]
     assert bundles.FIELDS.index("approxLocation") == 19
     row = bundles.compact({**ev(1), "imageMiniUrl": "https://x.it/image-200-aa.jpeg", "imagePreviewUrl": "https://x.it/image-400-bb.jpeg"})
-    assert row[-2:] == ["https://x.it/image-200-aa.jpeg", "https://x.it/image-400-bb.jpeg"]
-    assert bundles.compact(ev(1))[-2:] == ["", ""]  # fonti senza scale: stringhe vuote
+    assert row[20:22] == ["https://x.it/image-200-aa.jpeg", "https://x.it/image-400-bb.jpeg"]
+    assert bundles.compact(ev(1))[20:22] == ["", ""]  # fonti senza scale: stringhe vuote
     old = bundles.compact(ev(2))[:20]  # riga di un bundle vecchio
     assert bundles.pack([old]) and bundles.rows_of({"json": bundles.pack([old])})[0] == old
+
+
+def test_info_url_e_in_coda_ai_campi_e_le_righe_vecchie_restano_valide():
+    # #74: il sito dell'organizzatore serve alla scheda sovrapposta, che riceve l'evento dalla riga del bundle
+    assert bundles.FIELDS[-1] == "infoUrl" and bundles.FIELDS.index("imagePreviewUrl") == 21
+    assert bundles.compact({**ev(1), "infoUrl": "https://www.example.org/org"})[-1] == "https://www.example.org/org"
+    assert bundles.compact(ev(1))[-1] == ""  # eventi senza sito: stringa vuota
+    old = bundles.compact(ev(2))[:22]  # riga scritta dopo #95 e prima di #74
+    assert bundles.rows_of({"json": bundles.pack([old])})[0] == old
 
 
 PRIVATI = {"ownerId", "submittedBy", "email", "uid", "userId", "authorEmail", "ip", "token", "reporter", "reportedBy",

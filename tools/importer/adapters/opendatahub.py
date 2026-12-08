@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar, Iterator
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -43,6 +44,35 @@ def _pick(by_lang, key: str) -> str:
         v = (by_lang.get(lang) or {}).get(key) if isinstance(by_lang.get(lang), dict) else None
         if v and str(v).strip():
             return str(v).strip()
+    return ""
+
+
+MAX_URL = 500  # come le regole Firestore (optUrl)
+
+
+def _valid_link(value) -> str:
+    """Link http(s) assoluto con host, senza spazi né a capo, al massimo MAX_URL caratteri; altrimenti "". Non apre il link."""
+    if not isinstance(value, str):
+        return ""
+    url = value.strip()
+    # schema in minuscolo, come le regole Firestore (matches è sensibile alle maiuscole): "HTTP://x" si scarta
+    if not url or len(url) > MAX_URL or re.search(r"\s", url) or not re.match(r"https?://", url):
+        return ""
+    try:
+        return url if urlsplit(url).hostname else ""  # hostname, non netloc: "https://:443/x" e "https://u@/x" non hanno host
+    except ValueError:  # es. "http://[x" (IPv6 malformato)
+        return ""
+
+
+def _info_url(contact) -> str:
+    """Sito dell'organizzatore (#74): il primo Url valido di ContactInfos, in italiano, poi tedesco, poi inglese.
+    Una lingua con un Url non valido (schema diverso, spazi, troppo lungo) non blocca le altre: si passa alla successiva."""
+    if not isinstance(contact, dict):
+        return ""
+    for lang in LANGS:
+        info = contact.get(lang)
+        if isinstance(info, dict) and (url := _valid_link(info.get("Url"))):
+            return url
     return ""
 
 
@@ -121,6 +151,7 @@ class OpenDataHubAdapter(RowSource):
         lat, lng = item.get("Latitude"), item.get("Longitude")
         has_geo = isinstance(lat, (int, float)) and isinstance(lng, (int, float)) and (lat or lng)
         images = item.get("ImageGallery") if isinstance(item.get("ImageGallery"), list) else []
+        info_url = _info_url(contact)
         return {
             "id": event_id(url),
             "title": title,
@@ -139,6 +170,8 @@ class OpenDataHubAdapter(RowSource):
             "source": "scraper",
             "sourceUrl": url,
             "approxLocation": False,
+            # solo se c'è: la chiave vuota cambierebbe il contentHash di ogni evento senza sito (riscrittura inutile)
+            **({"infoUrl": info_url} if info_url else {}),
             "_geocode": geocode_queries(street, "", municipality),
             # comune dal record (nome italiano): run.py non fa il reverse geocoding
             "_place": {"city": municipality, "citySlug": slugify(municipality), "province": self.province,
