@@ -1,3 +1,5 @@
+import { TZ } from './dates';
+
 /** Numeri all'italiana: 1.234 (anche da quattro cifre, dove it-IT di default non mette il punto). */
 let nf: Intl.NumberFormat | undefined; // creato alla prima chiamata (costo di avvio a freddo, #51)
 export const fmtNum = (n: number): string => (nf ??= new Intl.NumberFormat('it-IT', { useGrouping: 'always' })).format(n);
@@ -14,7 +16,7 @@ export function metaDescription(text: string, max = 155): string {
 
 /** Chiavi AAAA-MM del mese corrente e del precedente, a ora di Roma. */
 export function monthKeys(now = new Date()): { cur: string; prev: string } {
-	const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit' }).formatToParts(now);
+	const p = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit' }).formatToParts(now);
 	const y = Number(p.find((x) => x.type === 'year')!.value);
 	const m = Number(p.find((x) => x.type === 'month')!.value);
 	const key = (yy: number, mm: number) => `${yy}-${String(mm).padStart(2, '0')}`;

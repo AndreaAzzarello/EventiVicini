@@ -2,10 +2,11 @@
 	import { onMount } from 'svelte';
 	import ErrorMessage from '$lib/components/ErrorMessage.svelte';
 	import { listStats, type RegionMonth } from '$lib/admin';
+	import { TZ } from '$lib/dates';
 	import { fmtNum, monthKeys, monthName } from '$lib/format';
 
 	const keys = monthKeys();
-	const when = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+	const when = new Intl.DateTimeFormat('it-IT', { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 	const fmtWhen = (ms: number | null) => (ms ? when.format(ms) : '–');
 	let rows: RegionMonth[] | null = $state(null);
 	let failed = $state(false);
