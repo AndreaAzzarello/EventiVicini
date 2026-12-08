@@ -12,7 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import run  # noqa: E402
-from adapters.opendatahub import API, OpenDataHubAdapter, is_open  # noqa: E402
+from adapters.opendatahub import API, OpenDataHubAdapter, _info_url, is_open  # noqa: E402
 
 NOW = datetime(2026, 11, 26, 6, 0, tzinfo=timezone.utc)
 RAW = json.loads((Path(__file__).parent / "fixtures" / "opendatahub_events.json").read_text(encoding="utf-8"))
@@ -62,6 +62,62 @@ def test_caratterizzazione_eventi_senza_sito_restano_con_le_stesse_chiavi():
         assert set(ev) == ODH_KEYS
     # tutti gli eventi della fixture condividono lo stesso insieme di chiavi di base
     assert all(ODH_KEYS <= set(ev) for i in items() if (ev := convert(i)))
+
+
+def _contact(**urls) -> dict:
+    return {lang: {"Url": url} for lang, url in urls.items()}
+
+
+def test_info_url_priorita_italiano_tedesco_inglese():
+    assert _info_url(_contact(it="https://it.example.org", de="https://de.example.org", en="https://en.example.org")) == "https://it.example.org"
+    assert _info_url(_contact(de="https://de.example.org", en="https://en.example.org")) == "https://de.example.org"
+    assert _info_url(_contact(en="http://en.example.org")) == "http://en.example.org"  # http ammesso, come ticketUrl
+
+
+def test_info_url_una_lingua_non_valida_non_blocca_le_altre():
+    assert _info_url(_contact(it="ftp://x.example.org", de="https://de.example.org")) == "https://de.example.org"
+    assert _info_url(_contact(it="www.senza-schema.it", de="", en="https://en.example.org")) == "https://en.example.org"
+
+
+@pytest.mark.parametrize("bad", [
+    "javascript:alert(1)", "data:text/html,x", "ftp://example.org", "//example.org", "www.example.org", "",
+    "   ", "https://", "http:///solo-percorso", "https://:443/x", "https://utente@/x", "HTTP://example.org",
+    "https://example.org/a b", "https://example.org/a\nb",
+    "https://example.org/" + "a" * 481,  # 501 caratteri
+    5, None, ["https://example.org"], {"Url": "https://example.org"},
+])
+def test_info_url_scarta_i_valori_non_validi(bad):
+    assert _info_url(_contact(it=bad)) == ""
+
+
+def test_info_url_confini_di_lunghezza_e_spazi_ai_bordi():
+    ok = "https://example.org/" + "a" * 480  # 500 caratteri
+    assert _info_url(_contact(it=ok)) == ok
+    assert _info_url(_contact(it="  https://example.org/x  ")) == "https://example.org/x"
+
+
+def test_info_url_contatti_assenti_o_malformati():
+    for contact in (None, "x", [], {}, {"it": None}, {"it": "https://example.org"}, {"fr": {"Url": "https://example.org"}}):
+        assert _info_url(contact) == ""
+
+
+def test_evento_con_sito_ha_info_url_e_senza_sito_no():
+    con = items()[0]
+    con["ContactInfos"] = _contact(it="http://www.eggental.com")
+    assert convert(con)["infoUrl"] == "http://www.eggental.com"
+    senza = items()[0]
+    senza["ContactInfos"] = _contact(it="javascript:alert(1)", de="", en=None)
+    assert "infoUrl" not in convert(senza)
+    senza.pop("ContactInfos")
+    assert "infoUrl" not in convert(senza)
+
+
+def test_info_url_cambia_il_content_hash_solo_dove_c_e():
+    from mapping import content_hash
+    senza = next(ev for i in items() if not _has_site(i) and (ev := convert(i)))
+    assert "infoUrl" not in senza
+    assert content_hash({**senza, "infoUrl": ""}) != content_hash(senza)  # la chiave vuota cambierebbe l'hash: per questo non si scrive
+    assert content_hash({**senza, "infoUrl": "https://example.org"}) != content_hash(senza)
 
 
 def test_alias_tedesco_dal_registro():
