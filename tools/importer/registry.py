@@ -15,6 +15,7 @@ from geo import slugify
 
 USER_AGENT = "EventiVicini-importer/1.0 (+https://github.com/AndreaAzzarello/EventiVicini)"
 SOURCES_DIR = Path(__file__).parent / "sources"
+ALT_SITES = Path(__file__).parent / "siti_alternativi.csv"  # fuori da sources/: read_rows() legge ogni *.csv di quella cartella
 COLUMNS = ["regione", "provincia", "comune", "codice_istat", "sito", "url_eventi", "cms", "fornitore", "stato",
            "licenza", "robots_ok", "note", "comune_alt"]  # comune_alt: nome nell'altra lingua ufficiale (Bozen, Aoste)
 PROTECTED = {"manuale", "attivo"}  # righe che gli script automatici non modificano
@@ -64,3 +65,27 @@ def host_key(url_or_host: str) -> str:
     """Host in minuscolo senza «www.»: www e non-www sono lo stesso sito. Accetta un URL o un host (netloc)."""
     host = (urlsplit(url_or_host).netloc if "://" in url_or_host else url_or_host).lower()
     return host[4:] if host.startswith("www.") else host
+
+
+def read_alt_sites(path: Path = ALT_SITES) -> dict[str, str]:
+    """codice_istat → sito alternativo (siti_alternativi.csv: codice_istat;comune;sito;verifica). File assente = nessuno.
+
+    Il sito alternativo prevale su quello di IndicePA: serve ai comuni il cui dominio in IndicePA non risponde o manca."""
+    if not path.exists():
+        return {}
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        rows = csv.DictReader(f, delimiter=";")
+        return {r["codice_istat"].strip(): sito for r in rows if r.get("codice_istat") and (sito := base_url(r.get("sito") or ""))}
+
+
+def apply_alt_site(row: dict, sito: str, today: str) -> bool:
+    """Imposta il sito alternativo su una riga non protetta; True se è cambiato qualcosa.
+
+    Il sito nuovo va rilevato da capo: cms, fornitore, pagina eventi, licenza e robots si azzerano e lo stato torna da_verificare.
+    Se il sito è già quello, la riga non si tocca (i campi rilevati restano)."""
+    if row["stato"] in PROTECTED or not sito or base_url(row["sito"]) == sito:
+        return False
+    old = row["sito"]
+    row.update(sito=sito, cms="", fornitore="", url_eventi="", licenza="", robots_ok="", stato="da_verificare",
+               note=f"auto: sito alternativo dal {today} (prima: {old or 'nessuno'})")
+    return True

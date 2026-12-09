@@ -220,6 +220,13 @@ Stato al momento della stesura (da `comuni.csv`, 330 comuni): 4 `attivo` (Formig
 
 Si indica `--regione <nome>` (ripetibile) oppure `--tutte`; senza argomenti dà errore. Le righe `attivo` e `manuale` non vengono toccate. Le altre aggiornano regione, provincia, comune e sito. I comuni nuovi entrano come `da_verificare`. Se il sito cambia, il rilevamento precedente viene azzerato.
 
+**Siti alternativi: `siti_alternativi.csv`** (in `tools/importer/`, non in `sources/`: `read_rows()` e gli altri script leggono ogni `*.csv` di quella cartella). Per i comuni il cui sito in IndicePA non risponde, è sbagliato o manca, ma di cui si è trovato il dominio giusto. Colonne: `codice_istat;comune;sito;verifica` (separatore `;`, UTF-8). `verifica` dice come si è controllato: codice fiscale dell'ente trovato nella home e uguale a quello di IndicePA, e la data.
+
+- `build_registry.merge` usa il sito alternativo **prima** di quello di IndicePA, quindi un giro di `build_registry.py` non rimette il sito vecchio. Se il sito della riga è già quello alternativo, i campi rilevati restano.
+- `detect_cms.py` lo applica alle sole righe selezionate da `--regione` o `--comune`. Il sito cambiato azzera cms, fornitore, pagina eventi, licenza e robots, e lo stato torna `da_verificare`: la riga entra quindi nel giro senza `--force`. In `note` resta il sito precedente, finché `detect_cms` non scrive le sue note.
+- Le righe `attivo` e `manuale` non si toccano (per quelle c'è `fix_rows.py`).
+- Come aggiungere una riga: trova il dominio, controlla che nella home ci sia il codice fiscale dell'ente (IndicePA, colonna `cf`), controlla licenza e robots come per ogni fonte, poi scrivi la riga e lancia `detect_cms.py --regione X --comune Y`. Mai domini non verificati: un nome simile non basta (omonimie, comuni fusi).
+
 **`detect_cms.py`** visita i siti del registro:
 
 - Rispetta `robots.txt` prima di ogni richiesta. Se il robots.txt non è raggiungibile (errore 5xx o rete), non visita nulla.
