@@ -16,6 +16,7 @@ import re
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
@@ -23,7 +24,7 @@ import httpx
 
 from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown
 from geo import slugify
-from registry import PROTECTED, USER_AGENT, base_url, read_rows, write_rows
+from registry import PROTECTED, USER_AGENT, apply_alt_site, base_url, read_alt_sites, read_rows, write_rows
 
 OPEN_LICENSE = re.compile(r"^(CC0|CC-BY(-SA)?(-\d\.\d)?|IODL(-\d\.\d)?)$")
 CANDIDATE_CMS = ("plone", "wordpress-dci", "design_comuni_html")
@@ -250,10 +251,14 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
 
     rows = read_rows()
-    todo = [r for r in rows if r["stato"] not in PROTECTED and r["sito"]
-            and (not args.regione or slugify(r["regione"]) in {slugify(x) for x in args.regione})
-            and (not args.comune or r["comune"].lower() in {c.lower() for c in args.comune})
-            and (args.force or not r["cms"])]
+    selected = lambda r: ((not args.regione or slugify(r["regione"]) in {slugify(x) for x in args.regione})  # noqa: E731
+                          and (not args.comune or r["comune"].lower() in {c.lower() for c in args.comune}))
+    if not args.report:  # siti_alternativi.csv: solo le righe selezionate; il sito cambiato azzera i campi, quindi si rianalizza
+        alt, today = read_alt_sites(), date.today().isoformat()
+        for r in rows:
+            if selected(r) and r["codice_istat"] in alt:
+                apply_alt_site(r, alt[r["codice_istat"]], today)
+    todo = [r for r in rows if r["stato"] not in PROTECTED and r["sito"] and selected(r) and (args.force or not r["cms"])]
     if args.limit:
         todo = todo[:args.limit]
     if not args.report and todo:

@@ -18,7 +18,7 @@ import sys
 import httpx
 
 from geo import slugify
-from registry import COLUMNS, PROTECTED, USER_AGENT, base_url, read_rows, write_rows
+from registry import COLUMNS, PROTECTED, USER_AGENT, base_url, read_alt_sites, read_rows, write_rows
 
 ISTAT_URL = "https://www.istat.it/storage/codici-unita-amministrative/Elenco-comuni-italiani.csv"
 IPA_URL = ("https://indicepa.gov.it/ipa-dati/dataset/502ff370-1b2c-4310-94c7-f39ceb7500e3/resource/"
@@ -73,10 +73,13 @@ def parse_ipa(text: str) -> dict[tuple[str, str], str]:
     return sites
 
 
-def merge(existing: list[dict], comuni: list[dict], sites: dict[tuple[str, str], str]) -> list[dict]:
+def merge(existing: list[dict], comuni: list[dict], sites: dict[tuple[str, str], str], alt: dict[str, str] | None = None) -> list[dict]:
+    """`alt` (codice ISTAT → sito, siti_alternativi.csv) prevale su IndicePA: così il giro successivo non rimette il sito vecchio."""
+    alt = alt or {}
     by_code = {r["codice_istat"]: r for r in existing}
     for c in comuni:
         sito = next((sites[k] for n in (c["comune"], c.get("comune_alt")) if n and (k := _key(n, c["provincia"])) in sites), "")
+        sito = alt.get(c["codice_istat"]) or sito
         row = by_code.get(c["codice_istat"])
         if row is None:
             by_code[c["codice_istat"]] = {k: "" for k in COLUMNS} | c | {
@@ -102,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         ipa = client.get(IPA_URL).raise_for_status().content.decode("utf-8-sig")
     comuni = parse_istat(istat, None if args.tutte else set(args.regione))
     sites = parse_ipa(ipa)
-    rows = merge(read_rows(), comuni, sites)
+    rows = merge(read_rows(), comuni, sites, read_alt_sites())
     write_rows(rows)
     with_site = sum(1 for r in rows if r["sito"] and r["codice_istat"] in {c["codice_istat"] for c in comuni})
     print(f"Comuni: {len(comuni)}, con sito in IndicePA: {with_site}, senza: {len(comuni) - with_site}")

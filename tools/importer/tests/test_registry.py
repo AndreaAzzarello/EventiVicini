@@ -8,7 +8,8 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 from adapters import load_sources  # noqa: E402
 from build_registry import merge, parse_ipa, parse_istat  # noqa: E402
 from detect_cms import Blocked, Fetcher, apply, cms_of, detect, find_link, is_open, license_of, vendor_of  # noqa: E402
-from registry import COLUMNS, base_url, read_rows, write_rows  # noqa: E402
+import detect_cms  # noqa: E402
+from registry import COLUMNS, apply_alt_site, base_url, read_alt_sites, read_rows, write_rows  # noqa: E402
 
 
 def row(**kw):
@@ -172,6 +173,60 @@ def test_merge_stesso_sito_conserva_rilevati():
     r = row(codice_istat="036023", comune="Modena", sito="https://s.it", cms="plone", stato="candidato")
     out = merge([r], COMUNI, {("modena", "MO"): "https://s.it"})[0]
     assert out["cms"] == "plone"
+
+
+# --- siti alternativi ---
+
+def test_read_alt_sites_normalizza_e_file_assente(tmp_path):
+    assert read_alt_sites(tmp_path / "manca.csv") == {}
+    p = tmp_path / "alt.csv"
+    p.write_text("codice_istat;comune;sito;verifica\n036023;Modena;WWW.Nuovo.it/home;CF ok\n036024;Vuoto;;\n", encoding="utf-8-sig")
+    assert read_alt_sites(p) == {"036023": "https://www.nuovo.it"}
+
+
+def test_merge_sito_alternativo_vince_su_indicepa():
+    r = row(codice_istat="036023", comune="Modena", sito="https://old.it", cms="plone", licenza="CC-BY-4.0", stato="candidato")
+    out = merge([r], COMUNI, {("modena", "MO"): "https://ipa.it"}, {"036023": "https://alt.it"})[0]
+    assert out["sito"] == "https://alt.it" and out["cms"] == "" and out["licenza"] == ""
+    # il giro dopo: il sito è già quello alternativo, IndicePA non lo rimette e i campi rilevati restano
+    out["cms"], out["licenza"] = "design_comuni_html", "CC-BY-4.0"
+    again = merge([out], COMUNI, {("modena", "MO"): "https://ipa.it"}, {"036023": "https://alt.it"})[0]
+    assert again["sito"] == "https://alt.it" and again["cms"] == "design_comuni_html" and again["licenza"] == "CC-BY-4.0"
+
+
+def test_merge_riga_nuova_prende_il_sito_alternativo():
+    out = merge([], COMUNI, {}, {"036023": "https://alt.it"})[0]
+    assert out["sito"] == "https://alt.it" and out["stato"] == "da_verificare"
+
+
+def test_merge_sito_alternativo_non_tocca_le_protette():
+    r = row(codice_istat="036023", comune="Modena", sito="https://old.it", cms="plone", stato="attivo")
+    before = dict(r)
+    assert merge([r], COMUNI, {}, {"036023": "https://alt.it"}) == [before]
+    assert apply_alt_site(r, "https://alt.it", "2026-12-10") is False and r == before
+
+
+def test_apply_alt_site_stesso_sito_conserva_e_cambio_azzera():
+    r = row(sito="https://www.s.it", cms="plone", url_eventi="u", licenza="CC0", robots_ok="si", stato="candidato")
+    assert apply_alt_site(r, "https://www.s.it", "2026-12-10") is False and r["cms"] == "plone"
+    assert apply_alt_site(r, "https://n.it", "2026-12-10") is True
+    assert (r["sito"], r["cms"], r["url_eventi"], r["licenza"], r["robots_ok"], r["stato"]) == ("https://n.it", "", "", "", "", "da_verificare")
+    assert "https://www.s.it" in r["note"] and "2026-12-10" in r["note"]
+
+
+def test_detect_main_applica_il_sito_alternativo_solo_alle_righe_selezionate(monkeypatch):
+    a = row(regione="Piemonte", comune="Alfa", codice_istat="001", sito="https://old-a.it", cms="irraggiungibile", stato="da_verificare")
+    b = row(regione="Lazio", comune="Beta", codice_istat="002", sito="https://old-b.it", cms="irraggiungibile", stato="da_verificare")
+    c = row(regione="Piemonte", comune="Gamma", codice_istat="003", sito="", stato="da_verificare")
+    rows, seen, saved = [a, b, c], [], []
+    monkeypatch.setattr(detect_cms, "read_rows", lambda: rows)
+    monkeypatch.setattr(detect_cms, "write_rows", lambda r: saved.append([dict(x) for x in r]))
+    monkeypatch.setattr(detect_cms, "read_alt_sites", lambda: {"001": "https://new-a.it", "002": "https://new-b.it", "003": "https://new-c.it"})
+    monkeypatch.setattr(detect_cms, "detect", lambda f, sito: seen.append(sito) or {"cms": "altro", "stato": "da_verificare", "note": ""})
+    assert detect_cms.main(["--regione", "piemonte", "--workers", "1"]) == 0
+    assert sorted(seen) == ["https://new-a.it", "https://new-c.it"]  # Beta (Lazio) non è nella selezione: resta com'era
+    assert b["sito"] == "https://old-b.it" and b["cms"] == "irraggiungibile"
+    assert saved and a["sito"] == "https://new-a.it" and c["sito"] == "https://new-c.it"
 
 
 # --- detect_cms ---
