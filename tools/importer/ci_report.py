@@ -6,7 +6,7 @@
   python ci_report.py sizes <cartella> <sizes.json>   # aggiorna gli eventi per regione (minimo di letture del job)
   python ci_report.py check-drop <cartella> <calo.json>   # avviso di calo (#89): scrive drop=true e report in GITHUB_OUTPUT, esce sempre 0
   python ci_report.py guard                        # avvio automatico: go=false se l'import completo di oggi c'è già
-  python ci_report.py mac-artifact <cartella>      # scarica i dati del Mac mini (ultimo scarica-fonti riuscito su main)
+  python ci_report.py mac-artifact <cartella>      # scarica i dati del Mac mini (ultimo artifact fonti-mac non scaduto prodotto su main)
   python ci_report.py retry <comando...>           # esegue il comando e, se esce con 1 (nessun evento raccolto), lo ripete una volta
 
 Quote Spark giornaliere (50.000 letture, 20.000 scritture, 20.000 cancellazioni) divise tra i job della matrice.
@@ -395,27 +395,61 @@ def describe_mac_dir(dest: Path) -> str:
         return f"{files} file di fonti, _liveness.json illeggibile"
 
 
+def pick_mac_artifact(artifacts: list) -> tuple[dict | None, str]:
+    """(artifact scelto, causa se nessuno). Vale il più recente (created_at) non scaduto, prodotto da un run su main del
+    nostro repo: un fork con un branch chiamato main riporta head_branch=main ma head_repository_id diverso, e i suoi file non
+    sono fidati. I run senza artifact non compaiono: è il motivo per cui si parte dagli artifact e non dai run."""
+    if not artifacts:
+        return None, "nessun artifact fonti-mac pubblicato"
+    live = [a for a in artifacts if isinstance(a, dict) and not a.get("expired")]
+    if not live:
+        last = max((str(a.get("created_at", ""))[:10] for a in artifacts if isinstance(a, dict)), default="") or "?"
+        return None, f"tutti gli artifact fonti-mac sono scaduti (l'ultimo del {last}, si conservano 3 giorni)"
+    ours = [a for a in live if (a.get("workflow_run") or {}).get("head_branch") == "main"
+            and (a.get("workflow_run") or {}).get("head_repository_id") == (a.get("workflow_run") or {}).get("repository_id")]
+    if not ours:
+        return None, "gli artifact fonti-mac non scaduti vengono solo da branch diversi da main o da fork"
+    return max(ours, key=lambda a: str(a.get("created_at", ""))), ""
+
+
+def one_line(text: str, limit: int = 160) -> str:
+    """Prima riga non vuota, senza `::` (che in un comando di workflow ne cambierebbe il senso) e di lunghezza limitata."""
+    first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
+    return first.replace("::", ": ")[:limit]
+
+
 def mac_artifact(dest: Path) -> bool:
-    """Scarica in `dest` l'artifact `fonti-mac` dell'ultimo run riuscito di scarica-fonti.yml su main (#54) e scrive `dir=` in
-    GITHUB_OUTPUT. Senza segreti. Qualunque problema (nessun run, nessun artifact scaduto, rete) non ferma l'import: le fonti del
-    Mac restano saltate come prima. La freschezza dei dati si controlla file per file (adapters/filesource.py)."""
+    """Scarica in `dest` l'ultimo artifact `fonti-mac` non scaduto prodotto da un run su main (#54) e scrive `dir=` in
+    GITHUB_OUTPUT. Senza segreti. Si sceglie dall'elenco degli artifact e non dall'ultimo run riuscito: la riserva di
+    scarica-fonti.yml salta il job `scarica` ma il run risulta `success` senza artifact (14/12: l'import prendeva quello).
+    Qualunque problema (nessun artifact, scaduto, rete) non ferma l'import: le fonti del Mac restano saltate, e il
+    warning dice la causa. La freschezza dei dati si controlla file per file (adapters/filesource.py)."""
     repo = os.environ.get("GITHUB_REPOSITORY", "AndreaAzzarello/EventiVicini")
 
     def gh(*args: str) -> str:
         return subprocess.run(["gh", *args], capture_output=True, text=True, check=True).stdout
 
-    try:
-        runs = json.loads(gh("api", f"repos/{repo}/actions/workflows/scarica-fonti.yml/runs?branch=main&status=success&per_page=1"))
-        runs = runs.get("workflow_runs") or []
-        if not runs:
-            print("::warning::Nessun run riuscito di scarica-fonti.yml su main: le fonti del Mac restano saltate.")
-            return False
-        run = runs[0]
-        gh("run", "download", str(run["id"]), "-R", repo, "-n", "fonti-mac", "-D", str(dest))
-    except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        print(f"::warning::Dati del Mac non scaricati ({type(e).__name__}): le sue fonti restano saltate.")
+    def skip(why: str) -> bool:
+        print(f"::warning::Dati del Mac non scaricati ({why}): le sue fonti restano saltate.")
         return False
-    print(f"Dati del Mac: run {run['id']} del {run.get('created_at', '?')}, {describe_mac_dir(dest)}")
+
+    try:
+        doc = json.loads(gh("api", f"repos/{repo}/actions/artifacts?name=fonti-mac&per_page=30"))
+        art, why = pick_mac_artifact(doc.get("artifacts") or [])
+    except subprocess.CalledProcessError as e:
+        return skip(f"GitHub non risponde: {one_line(e.stderr) or 'codice ' + str(e.returncode)}")
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        return skip(f"risposta di GitHub non valida: {type(e).__name__}")
+    if art is None:
+        return skip(why)
+    run = art["workflow_run"]
+    try:
+        gh("run", "download", str(run["id"]), "-R", repo, "-n", "fonti-mac", "-D", str(dest))
+    except subprocess.CalledProcessError as e:
+        return skip(f"download dal run {run['id']} non riuscito: {one_line(e.stderr) or 'codice ' + str(e.returncode)}")
+    except (OSError, KeyError, TypeError) as e:
+        return skip(f"download non riuscito: {type(e).__name__}")
+    print(f"Dati del Mac: run {run['id']} del {art.get('created_at', '?')}, {describe_mac_dir(dest)}")
     if path := os.environ.get("GITHUB_OUTPUT"):
         with open(path, "a", encoding="utf-8") as f:
             f.write(f"dir={dest}" + chr(10))
