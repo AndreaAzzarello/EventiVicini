@@ -216,9 +216,9 @@ def test_main_regione_mai_avuta_con_una_fonte_in_errore_esce_con_1_e_dice_quale(
 
 
 def test_zero_outcome_ok_con_tutte_le_fonti_e_una_in_errore_anche_dal_mac(monkeypatch):
-    monkeypatch.setattr(run, "SOURCES", {"montelongo": Sequenza([]), "provvidenti": Sequenza([]), "alto": Sequenza([])})
-    monkeypatch.setitem(run.SOURCES, "alto", Sequenza([]))
-    run.SOURCES["alto"].region = "Piemonte"
+    alto = Sequenza([])
+    alto.region = "Piemonte"
+    monkeypatch.setattr(run, "SOURCES", {"montelongo": Sequenza([]), "provvidenti": Sequenza([]), "alto": alto})
     names = ["montelongo", "provvidenti"]
     health = {"regions": {"molise": {"lastEvents": 2, "zeroSince": "2026-11-22"}}}
     ok = {n: {"error": None, "events": 0} for n in names}
@@ -231,7 +231,7 @@ def test_zero_outcome_ok_con_tutte_le_fonti_e_una_in_errore_anche_dal_mac(monkey
     assert run.zero_outcome(["molise"], names, {"montelongo": ok["montelongo"]}, health, TODAY)[0] == 1  # nessun esito per provvidenti
     parked = {**ok, "montelongo": {"error": "host irraggiungibile, riprovo il 29/11", "events": 0, "parked": True}}
     assert run.zero_outcome(["molise"], names, parked, health, TODAY)[0] == 1
-    assert run.zero_outcome(["molise"], names, {**ok, "x": {"error": "boom"}}, health, TODAY)[0] == 0  # una fonte di un'altra regione non conta
+    assert run.zero_outcome(["molise"], names + ["alto"], {**ok, "alto": {"error": "boom"}}, health, TODAY)[0] == 0  # una fonte in errore di un'altra regione non conta
 
 
 
