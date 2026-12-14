@@ -4,7 +4,9 @@ on:
   schedule:
     # Terza riserva (10:17 UTC). L'avvio puntuale delle 08:17 UTC (dopo il reset della quota Firestore, che avviene a
     # mezzanotte del Pacifico = 07:00 o 08:00 UTC) è il Cron Trigger del Worker in /scheduler, che chiama workflow_dispatch con
-    # auto=true. Il cron di GitHub può ritardare di ore o saltare: chi parte per secondo salta se l'import di oggi c'è già.
+    # auto=true. Il cron di GitHub può ritardare di ore o saltare (anche di 15 ore: parte di notte): il guard salta una riserva
+    # che parte prima delle 08:17 UTC, perché l'import deve venire dopo il Mac (06:45), e qualunque avvio automatico se nel
+    # giorno d'import (dalle 08:17 UTC) c'è già un import completo. Se il Worker non è partito, la riserva fa l'import lei.
     - cron: "17 10 * * *"
   workflow_dispatch:
     inputs:
@@ -57,8 +59,9 @@ defaults:
     working-directory: tools/importer
 
 jobs:
-  # Una sola esecuzione completa al giorno: i tre avvii (Worker 08:17, cron GitHub 10:17, lancio manuale con auto) si
-  # serializzano con `concurrency` e i successivi trovano quella di oggi. I lanci manuali senza auto non sono controllati.
+  # Una sola esecuzione completa per giorno d'import (08:17 UTC - 08:17 UTC): gli avvii (Worker 08:17, cron GitHub, lancio
+  # manuale con auto) si serializzano con `concurrency` e i successivi trovano quella già partita. I lanci manuali senza auto
+  # non sono controllati. Regole in ci_report.guard_decision.
   guard:
     # Gli input compaiono nel nome del job: l'API dei run non li espone e `guard` li legge da qui (ci_report.is_full_import).
     name: guard (dry_run=${{ inputs.dry_run || false }}, regione=${{ inputs.regione }})
@@ -75,6 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUTO: ${{ github.event_name == 'schedule' || inputs.auto }}
+          EVENT: ${{ github.event_name }}
         run: python ci_report.py guard
 
   plan:
