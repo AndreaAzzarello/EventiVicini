@@ -5,7 +5,7 @@
   python ci_report.py simulate [regioni.json]      # quote per giorno della settimana (scenario Italia)
   python ci_report.py sizes <cartella> <sizes.json>   # aggiorna gli eventi per regione (minimo di letture del job)
   python ci_report.py check-drop <cartella> <calo.json>   # avviso di calo (#89): scrive drop=true e report in GITHUB_OUTPUT, esce sempre 0
-  python ci_report.py guard                        # avvio automatico: go=false se l'import completo di oggi c'è già
+  python ci_report.py guard                        # avvio automatico: go=false se l'import completo del giorno d'import (dalle 08:17 UTC) c'è già; la riserva notturna salta
   python ci_report.py mac-artifact <cartella>      # scarica i dati del Mac mini (ultimo artifact fonti-mac non scaduto prodotto su main)
   python ci_report.py retry <comando...>           # esegue il comando e, se esce con 1 (nessun evento raccolto), lo ripete una volta
 
@@ -20,7 +20,7 @@ import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -346,26 +346,71 @@ def is_full_import(run: dict, jobs: list[dict]) -> bool:
     return sum(j["name"].startswith("import (") for j in jobs) > 1 and by_name.get("cleanup", {}).get("conclusion") != "skipped"
 
 
-def import_done_today(runs: list[dict], today: str, current_id: int, jobs_of) -> bool:
-    """True se oggi (data UTC) è già partito un altro import completo: in corso o terminato, riuscito o no.
-    jobs_of(run_id) → job del run [{name, conclusion}]."""
-    return any(r["id"] != current_id and r["created_at"].startswith(today) and is_full_import(r, jobs_of(r["id"])) for r in runs)
+WORKER_UTC = (8, 17)  # ora UTC del Cron Trigger del Worker (scheduler/wrangler.toml, «17 8 * * *»): un test li tiene allineati
+
+
+def window_start(now: datetime) -> datetime:
+    """Inizio del «giorno d'import» in corso: l'ultima volta che l'orologio ha segnato WORKER_UTC. Il giorno d'import va da quell'ora
+    alla stessa ora del giorno dopo (come il reset della quota Firestore, che avviene prima), non da mezzanotte UTC: un'esecuzione
+    notturna di riserva appartiene all'import del giorno prima, non a quello che il Worker farà alle 08:17."""
+    now = now.astimezone(timezone.utc)
+    start = now.replace(hour=WORKER_UTC[0], minute=WORKER_UTC[1], second=0, microsecond=0)
+    return start if now >= start else start - timedelta(days=1)
+
+
+def started_at(run: dict) -> datetime:
+    """Avvio effettivo del run (run_started_at), non la creazione: una riserva creata alle 01:59 può partire alle 15:15 (13/12)."""
+    raw = run.get("run_started_at") or run["created_at"]
+    return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def import_done_today(runs: list[dict], since: datetime, current_id: int, jobs_of) -> bool:
+    """True se dall'inizio del giorno d'import (`since`) è già partito un altro import completo: in corso o terminato, riuscito o no.
+    jobs_of(run_id) → job del run [{name, conclusion}]. Un run che ha saltato per il guard non è un import (vedi is_full_import)."""
+    return any(r["id"] != current_id and started_at(r) >= since and is_full_import(r, jobs_of(r["id"])) for r in runs)
+
+
+def guard_decision(auto: bool, event: str, now: datetime, runs: list[dict], current_id: int, jobs_of) -> tuple[bool, str, str]:
+    """(go, messaggio, avviso). I lanci manuali (auto falso) partono sempre. Con auto (schedule o Worker) si salta se nel giorno
+    d'import in corso c'è già un import completo. Una riserva `schedule` prima dell'ora del Worker guarda lo stesso giorno d'import di ieri:
+    se c'è salta (il Worker farà l'import dopo il Mac), se manca parte con un avviso, così un Worker rotto non cancella l'import."""
+    if not auto:
+        return True, "Lancio manuale: parto.", ""
+    start = window_start(now)
+    done = import_done_today(runs, start, current_id, jobs_of)
+    early = event == "schedule" and start.date() < now.astimezone(timezone.utc).date()  # la finestra è iniziata ieri: non sono ancora le 08:17
+    at = f"{WORKER_UTC[0]:02d}:{WORKER_UTC[1]:02d}"
+    if done and early:
+        return False, f"Riserva partita prima dell'orario del Worker: salto, l'import parte alle {at} UTC dopo il Mac.", ""
+    if done:
+        return False, "Import completo di oggi già avviato: salto.", ""
+    if early:
+        return True, "Riserva partita prima dell'orario del Worker, ma ieri l'import non c'è stato: parto.", \
+            f"Import di ieri non trovato: il Worker non è partito alle {at} UTC di ieri, la riserva fa l'import ora."
+    return True, "Nessun import completo oggi: parto.", ""
 
 
 def guard() -> bool:
-    """Scrive go=true/false in GITHUB_OUTPUT. I lanci manuali (AUTO diverso da true) partono sempre."""
-    go = True
-    if os.environ.get("AUTO") == "true":
-        repo, today = os.environ["GITHUB_REPOSITORY"], datetime.now(ZoneInfo("UTC")).strftime("%Y-%m-%d")
+    """Scrive go=true/false in GITHUB_OUTPUT e l'esito nel riepilogo del run. AUTO = schedule o auto=true, EVENT = github.event_name."""
+    repo, now = os.environ.get("GITHUB_REPOSITORY", ""), datetime.now(timezone.utc)
+    auto = os.environ.get("AUTO") == "true"
+    runs: list[dict] = []
 
-        def gh(path: str) -> dict:
-            return json.loads(subprocess.run(["gh", "api", f"repos/{repo}/{path}"], capture_output=True, text=True,
-                                             check=True).stdout)
+    def gh(path: str) -> dict:
+        return json.loads(subprocess.run(["gh", "api", f"repos/{repo}/{path}"], capture_output=True, text=True,
+                                         check=True).stdout)
 
-        runs = gh(f"actions/workflows/import-events.yml/runs?created=>={today}&per_page=50")["workflow_runs"]
-        go = not import_done_today(runs, today, int(os.environ.get("GITHUB_RUN_ID", 0)),
+    if auto:  # created= va indietro di un giorno oltre l'inizio: un run creato prima può essere partito dopo (concurrency)
+        since = (window_start(now) - timedelta(days=1)).strftime("%Y-%m-%d")
+        runs = gh(f"actions/workflows/import-events.yml/runs?created=>={since}&per_page=50")["workflow_runs"]
+    go, msg, warn = guard_decision(auto, os.environ.get("EVENT", ""), now, runs, int(os.environ.get("GITHUB_RUN_ID", 0)),
                                    lambda rid: gh(f"actions/runs/{rid}/jobs?per_page=100")["jobs"])
-        print("Import completo di oggi già avviato: salto." if not go else "Nessun import completo oggi: parto.")
+    print(msg)
+    if warn:
+        print(f"::warning title=Import: riserva senza Worker::{warn}")
+    if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"**Guard**: {msg}" + (f" ⚠️ {warn}" if warn else "") + chr(10))
     if path := os.environ.get("GITHUB_OUTPUT"):
         with open(path, "a", encoding="utf-8") as f:
             f.write(f"go={str(go).lower()}" + chr(10))
