@@ -358,16 +358,26 @@ def window_start(now: datetime) -> datetime:
     return start if now >= start else start - timedelta(days=1)
 
 
-def started_at(run: dict) -> datetime:
-    """Avvio effettivo del run (run_started_at), non la creazione: una riserva creata alle 01:59 può partire alle 15:15 (13/12)."""
-    raw = run.get("run_started_at") or run["created_at"]
+def started_at(run: dict, jobs: list[dict] | None = None) -> datetime:
+    """Avvio effettivo del run. Non `created_at` (una riserva creata alle 01:59 può partire alle 15:15) e non `run_started_at` da solo:
+    un re-run («Re-run failed jobs») lo sposta in avanti (13/12: avviato alle 01:59, run_attempt 2 alle 15:15) e un import di ieri
+    sembrerebbe di oggi. Il job `guard` conserva l'ora originale, quindi vale il suo `started_at`; senza, run_started_at e created_at."""
+    guard_job = [j["started_at"] for j in jobs or [] if MARKER.match(j.get("name", "")) and j.get("started_at")]
+    raw = min(guard_job) if guard_job else run.get("run_started_at") or run["created_at"]
     return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
 def import_done_today(runs: list[dict], since: datetime, current_id: int, jobs_of) -> bool:
     """True se dall'inizio del giorno d'import (`since`) è già partito un altro import completo: in corso o terminato, riuscito o no.
-    jobs_of(run_id) → job del run [{name, conclusion}]. Un run che ha saltato per il guard non è un import (vedi is_full_import)."""
-    return any(r["id"] != current_id and started_at(r) >= since and is_full_import(r, jobs_of(r["id"])) for r in runs)
+    jobs_of(run_id) → job del run [{name, conclusion, started_at}]. Un run che ha saltato per il guard non è un import (vedi is_full_import).
+    I job si leggono solo dei run che possono contare: l'avvio originale non è mai dopo run_started_at."""
+    for r in runs:
+        if r["id"] == current_id or r["event"] not in ("schedule", "workflow_dispatch") or started_at(r) < since:
+            continue
+        jobs = jobs_of(r["id"])
+        if started_at(r, jobs) >= since and is_full_import(r, jobs):
+            return True
+    return False
 
 
 def guard_decision(auto: bool, event: str, now: datetime, runs: list[dict], current_id: int, jobs_of) -> tuple[bool, str, str]:
@@ -382,6 +392,9 @@ def guard_decision(auto: bool, event: str, now: datetime, runs: list[dict], curr
     at = f"{WORKER_UTC[0]:02d}:{WORKER_UTC[1]:02d}"
     if done and early:
         return False, f"Riserva partita prima dell'orario del Worker: salto, l'import parte alle {at} UTC dopo il Mac.", ""
+    if done and event != "schedule" and start.date() < now.astimezone(timezone.utc).date():
+        return False, (f"Avvio automatico prima delle {at} UTC: l'import del giorno d'import è già partito ieri, salto "
+                       "(per forzarlo: lancio manuale senza auto)."), ""
     if done:
         return False, "Import completo di oggi già avviato: salto.", ""
     if early:

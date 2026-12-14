@@ -114,11 +114,24 @@ def test_worker_dopo_import_gia_fatto_nella_finestra_salta():
     assert not go and "già avviato" in msg
 
 
-def test_worker_prima_e_dopo_le_0817_non_cambia_il_trattamento():
+def test_auto_con_dispatch_prima_delle_0817_salta_se_l_import_di_ieri_c_e_e_lo_dice():
+    """Unica differenza per il Worker rispetto al giorno UTC: prima delle 08:17 il giorno d'import è ancora quello di ieri."""
     ieri = [run(1, day=YESTERDAY)]
-    assert decide("workflow_dispatch", utc(TODAY, "06:00:00"), ieri, {1: full()})[0] is False  # auto con import già fatto: salta
-    assert decide("workflow_dispatch", utc(TODAY, "06:00:00"), [], {})[0] is True
-    assert decide("workflow_dispatch", utc(TODAY, "06:00:00"), [], {})[2] == ""  # nessun avviso: non è una riserva
+    go, msg, warn = decide("workflow_dispatch", utc(TODAY, "06:00:00"), ieri, {1: full()})
+    assert not go and not warn and "Avvio automatico prima delle 08:17 UTC" in msg and "già partito ieri" in msg and "lancio manuale senza auto" in msg
+    go, _, warn = decide("workflow_dispatch", utc(TODAY, "06:00:00"), [], {})
+    assert go and warn == ""  # senza import di ieri parte, e non è una riserva: nessun avviso
+    assert decide("workflow_dispatch", utc(TODAY, "06:00:00"), ieri, {1: full()}, auto=False)[0] is True  # manuale: invariato
+
+
+def test_un_rerun_di_ieri_non_conta_come_import_di_oggi():
+    """13/12: run avviato alle 01:59, re-run alle 15:15 (run_attempt 2): run_started_at si sposta, il job guard no."""
+    rerun = run(1, "schedule", day=TODAY, at="15:15:36", created=TODAY)
+    jobs = full()
+    jobs[0] = {**jobs[0], "started_at": f"{YESTERDAY}T01:59:59Z"}
+    assert decide("workflow_dispatch", utc(TODAY, "16:00:00"), [rerun], {1: jobs})[0] is True
+    jobs[0] = {**jobs[0], "started_at": f"{TODAY}T09:00:00Z"}  # avviato davvero oggi: conta
+    assert decide("workflow_dispatch", utc(TODAY, "16:00:00"), [rerun], {1: jobs})[0] is False
 
 
 def test_lancio_manuale_senza_auto_parte_sempre():
