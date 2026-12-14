@@ -89,7 +89,7 @@ def test_errore_di_rete_riporta_la_causa_su_una_riga(tmp_path, monkeypatch, out,
     monkeypatch.setattr(ci_report.subprocess, "run", FakeGh(fail="gh: HTTP 502: Bad Gateway\nseconda riga ::error::x"))
     assert ci_report.mac_artifact(tmp_path / "x") is False
     text = capsys.readouterr().out
-    assert "GitHub non risponde: gh: HTTP 502: Bad Gateway" in text and "seconda riga" not in text and text.count("\n") == 1
+    assert "API GitHub: gh: HTTP 502: Bad Gateway" in text and "seconda riga" not in text and text.count("\n") == 1
     assert no_output(out)
 
 
@@ -104,7 +104,20 @@ def test_risposta_strana_non_ferma_l_import(tmp_path, monkeypatch, out, capsys):
     for body in ("non json", "[1]", '{"artifacts": "x"}', '{"artifacts": [1]}'):
         monkeypatch.setattr(ci_report.subprocess, "run", lambda cmd, b=body, **kw: subprocess.CompletedProcess(cmd, 0, stdout=b, stderr=""))
         assert ci_report.mac_artifact(tmp_path / "x") is False
-    assert "::warning::" in capsys.readouterr().out
+        text = capsys.readouterr().out
+        assert "::warning::" in text and "risposta di GitHub non valida" in text and "scaduti" not in text
+
+
+def test_senza_id_del_repo_l_artifact_non_vale():
+    a = {"expired": False, "created_at": "2026-12-14T07:00:00Z", "workflow_run": {"id": 1, "head_branch": "main"}}
+    assert ci_report.pick_mac_artifact([a])[0] is None
+
+
+def test_solo_scarica_fonti_pubblica_fonti_mac():
+    """Il filtro è sul nome dell'artifact: chi altro lo pubblicasse verrebbe scaricato dall'import."""
+    producers = [f.name for f in WORKFLOW.parent.glob("*.yml") if re.search(r"(?m)^\s+name: fonti-mac\s*$", f.read_text(encoding="utf-8"))
+                 and "upload-artifact" in f.read_text(encoding="utf-8")]
+    assert producers == ["scarica-fonti.yml"]
 
 
 def test_il_comando_esce_sempre_con_0(tmp_path, monkeypatch, out):

@@ -399,14 +399,19 @@ def pick_mac_artifact(artifacts: list) -> tuple[dict | None, str]:
     """(artifact scelto, causa se nessuno). Vale il più recente (created_at) non scaduto, prodotto da un run su main del
     nostro repo: un fork con un branch chiamato main riporta head_branch=main ma head_repository_id diverso, e i suoi file non
     sono fidati. I run senza artifact non compaiono: è il motivo per cui si parte dagli artifact e non dai run."""
+    if not isinstance(artifacts, list) or not all(isinstance(a, dict) for a in artifacts):
+        return None, "risposta di GitHub non valida"
     if not artifacts:
         return None, "nessun artifact fonti-mac pubblicato"
-    live = [a for a in artifacts if isinstance(a, dict) and not a.get("expired")]
+    live = [a for a in artifacts if not a.get("expired")]
     if not live:
-        last = max((str(a.get("created_at", ""))[:10] for a in artifacts if isinstance(a, dict)), default="") or "?"
+        last = max((str(a.get("created_at", ""))[:10] for a in artifacts), default="") or "?"
         return None, f"tutti gli artifact fonti-mac sono scaduti (l'ultimo del {last}, si conservano 3 giorni)"
-    ours = [a for a in live if (a.get("workflow_run") or {}).get("head_branch") == "main"
-            and (a.get("workflow_run") or {}).get("head_repository_id") == (a.get("workflow_run") or {}).get("repository_id")]
+    def ours_ok(a: dict) -> bool:
+        w = a.get("workflow_run") or {}
+        return w.get("head_branch") == "main" and w.get("repository_id") is not None and w.get("head_repository_id") == w.get("repository_id")
+
+    ours = [a for a in live if ours_ok(a)]
     if not ours:
         return None, "gli artifact fonti-mac non scaduti vengono solo da branch diversi da main o da fork"
     return max(ours, key=lambda a: str(a.get("created_at", ""))), ""
@@ -437,7 +442,7 @@ def mac_artifact(dest: Path) -> bool:
         doc = json.loads(gh("api", f"repos/{repo}/actions/artifacts?name=fonti-mac&per_page=30"))
         art, why = pick_mac_artifact(doc.get("artifacts") or [])
     except subprocess.CalledProcessError as e:
-        return skip(f"GitHub non risponde: {one_line(e.stderr) or 'codice ' + str(e.returncode)}")
+        return skip(f"API GitHub: {one_line(e.stderr) or 'codice ' + str(e.returncode)}")
     except (OSError, ValueError, TypeError, AttributeError) as e:
         return skip(f"risposta di GitHub non valida: {type(e).__name__}")
     if art is None:
