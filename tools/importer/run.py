@@ -123,6 +123,27 @@ def zero_reason(health: dict | None, slug: str, today: date) -> str:
     return "mai avuto eventi, o nessun dato su ieri"
 
 
+def zero_outcome(regions: list[str], names: list[str], stats: dict[str, dict], health: dict | None, today: date) -> tuple[int, list[str]]:
+    """Esito di un import senza nemmeno un evento (regioni non «tenute»): (codice di uscita, righe). Le righe che iniziano con «::»
+    sono annotazioni del workflow (stdout), le altre errori di log.
+
+    Codice 1 (come sempre: arriva prima di ogni scrittura, il job lo ritenta) se almeno una fonte di quelle regioni ha un errore: rete,
+    HTTP, adapter, robots non raggiungibile, host parcheggiato o subnet giù, tempo esaurito, dati del Mac assenti o non freschi.
+    Codice 0 con un solo avviso se tutte hanno risposto e semplicemente non hanno eventi futuri (Molise: Montelongo e Provvidenti).
+    Nessuna scrittura in entrambi i casi; la conservazione degli eventi (HOLD_DAYS) è già decisa prima, in hold_zero_regions."""
+    why = ", ".join(f"{r}: {zero_reason(health, r, today)}" for r in regions)
+    # una fonte senza stato non ha dimostrato di rispondere: conta come errore, mai come «ok senza eventi»
+    failing = sorted(n for n in names if slugify(SOURCES[n].region) in regions and (n not in stats or stats[n].get("error")))
+    if failing:
+        detail = "; ".join(f"{n} ({str(stats.get(n, {}).get('error') or 'nessun esito')[:80]})" for n in failing[:5]) + ("…" if len(failing) > 5 else "")
+        return 1, [f"Nessun evento raccolto: controlla le fonti ({why}); {fonti(len(failing))} in errore: {detail}"]
+    answered = sum(1 for n in names if slugify(SOURCES[n].region) in regions)
+    one = "ha risposto" if answered == 1 else "hanno risposto"
+    msg = (f"{', '.join(regions)}: 0 eventi, {'la fonte' if answered == 1 else f'tutte le {answered} fonti'} {one} senza errori e senza "
+           f"eventi futuri ({why if len(regions) > 1 else zero_reason(health, regions[0], today)}). Nessuna scrittura, nessun ritento.")
+    return 0, [f"::warning title=Import: regione a zero eventi::{msg}"]
+
+
 def fonti(n: int) -> str:
     """«1 fonte», «5 fonti»: per i messaggi in cui il numero può essere uno."""
     return f"{n} fonte" if n == 1 else f"{n} fonti"
@@ -1192,9 +1213,10 @@ def _main(argv: list[str] | None = None) -> int:
                     -(-len(geocoder.deferred) // max(1, args.max_geocode)))
     regions_run = {slugify(SOURCES[n].region) for n in names}
     if not events and not regions_run <= set(held):
-        why = ", ".join(f"{r}: {zero_reason(health, r, now.date())}" for r in sorted(regions_run - set(held)))
-        log.error("Nessun evento raccolto: controlla le fonti (%s)", why)
-        return 1
+        code, lines = zero_outcome(sorted(regions_run - set(held)), names, stats, health, now.date())
+        for line in lines:
+            print(line, flush=True) if line.startswith("::") else log.error("%s", line)
+        return code
 
     if args.dry_run:
         now_ms = int(now.timestamp() * 1000)

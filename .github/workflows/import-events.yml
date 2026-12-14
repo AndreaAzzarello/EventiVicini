@@ -210,7 +210,8 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           FORZA_ERRORE: ${{ inputs.forza_errore }}
           # regione a zero eventi (run.py: collect + hold_zero_regions): rilettura senza cache, poi «tenuta» se ieri aveva eventi;
-          # exit 1 (e questo ritento) solo se mai avuta o a zero da HOLD_DAYS giorni. FORZA_ZERO la prova nel dry-run.
+          # exit 1 (e questo ritento) solo se mai avuta o a zero da HOLD_DAYS giorni E almeno una fonte è in errore; se tutte rispondono
+          # senza eventi futuri: ::warning ed exit 0, senza ritento (run.zero_outcome). FORZA_ZERO la prova nel dry-run.
           FORZA_ZERO: ${{ inputs.forza_zero }}
           FORZA_SEMPRE: ${{ inputs.forza_sempre }}
         run: >

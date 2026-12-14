@@ -1,5 +1,5 @@
 """Regione a zero eventi (Molise, 27 e 28/11: liste vuote a intermittenza): rilettura senza cache, poi «tenuta» come fonte saltata
-se ieri aveva eventi, exit 1 solo se mai avuta o a zero da HOLD_DAYS giorni. Fonti finte, nessuna rete."""
+se ieri aveva eventi, exit 1 solo se mai avuta o a zero da HOLD_DAYS giorni E almeno una fonte è in errore (altrimenti avviso ed exit 0). Fonti finte, nessuna rete."""
 
 import sys
 from datetime import date, datetime
@@ -188,19 +188,62 @@ def test_main_regione_tenuta_esce_con_zero_senza_toccare_eventi_mese_e_sitemap(m
     assert stats["skipped_sources"] == []
 
 
-def test_main_regione_mai_avuta_esce_con_1_e_dice_il_perche(monkeypatch, tmp_path, capsys):
-    # nessun registro e Firestore senza coverage di ieri: «mai avuta» (zero eventi ieri)
-    code, _ = main_molise(monkeypatch, tmp_path, {"sources": {}, "outages": []})
+def test_main_regione_mai_avuta_con_fonti_ok_avvisa_ed_esce_con_0_senza_scrivere(monkeypatch, tmp_path, capsys):
+    # nessun registro e Firestore senza coverage di ieri: «mai avuta» (zero eventi ieri); le fonti rispondono, senza eventi
+    code, fs = main_molise(monkeypatch, tmp_path, {"sources": {}, "outages": []})
+    assert code == 0
+    out = capsys.readouterr()
+    notes = [ln for ln in out.out.splitlines() if ln.startswith("::")]
+    assert len(notes) == 1 and notes[0].startswith("::warning title=Import: regione a zero eventi::molise: 0 eventi, la fonte ha risposto senza errori")
+    assert "mai avuto eventi" in notes[0] and "Nessun evento raccolto" not in out.err
+    assert fs.data == {} and not (tmp_path / "stats.json").exists() and not (tmp_path / "sm.json").exists()  # come con l'exit 1: nessuna scrittura
+
+
+class Rotta(Sequenza):
+    def __init__(self, errore, **kw):
+        super().__init__([], **kw)
+        self.errore = errore
+
+    def events(self, client, now, horizon):
+        raise self.errore
+
+
+def test_main_regione_mai_avuta_con_una_fonte_in_errore_esce_con_1_e_dice_quale(monkeypatch, tmp_path, capsys):
+    code, _ = main_molise(monkeypatch, tmp_path, {"sources": {}, "outages": []}, fonte=Rotta(httpx.HTTPError("HTTP 503")))
     assert code == 1
-    assert "Nessun evento raccolto: controlla le fonti (molise: mai avuto eventi" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Nessun evento raccolto: controlla le fonti (molise: mai avuto eventi" in err and "1 fonte in errore: montelongo (HTTP 503)" in err
 
 
-def test_main_a_zero_da_tre_giorni_esce_con_1(monkeypatch, tmp_path, capsys):
+def test_zero_outcome_ok_con_tutte_le_fonti_e_una_in_errore_anche_dal_mac(monkeypatch):
+    monkeypatch.setattr(run, "SOURCES", {"montelongo": Sequenza([]), "provvidenti": Sequenza([]), "alto": Sequenza([])})
+    monkeypatch.setitem(run.SOURCES, "alto", Sequenza([]))
+    run.SOURCES["alto"].region = "Piemonte"
+    names = ["montelongo", "provvidenti"]
+    health = {"regions": {"molise": {"lastEvents": 2, "zeroSince": "2026-11-22"}}}
+    ok = {n: {"error": None, "events": 0} for n in names}
+    code, lines = run.zero_outcome(["molise"], names, ok, health, TODAY)
+    assert code == 0 and len(lines) == 1 and lines[0].startswith("::warning title=Import: regione a zero eventi::molise: 0 eventi, tutte le 2 fonti hanno risposto")
+    assert "a zero da 7 giorni (soglia 3)" in lines[0]
+    mac = {**ok, "provvidenti": {"error": "dati del Mac assenti: provvidenti.json", "events": 0}}  # fonte del Mac senza file: errore, non «ok»
+    code, lines = run.zero_outcome(["molise"], names, mac, health, TODAY)
+    assert code == 1 and "1 fonte in errore: provvidenti (dati del Mac assenti" in lines[0] and not lines[0].startswith("::")
+    assert run.zero_outcome(["molise"], names, {"montelongo": ok["montelongo"]}, health, TODAY)[0] == 1  # nessun esito per provvidenti
+    parked = {**ok, "montelongo": {"error": "host irraggiungibile, riprovo il 29/11", "events": 0, "parked": True}}
+    assert run.zero_outcome(["molise"], names, parked, health, TODAY)[0] == 1
+    assert run.zero_outcome(["molise"], names, {**ok, "x": {"error": "boom"}}, health, TODAY)[0] == 0  # una fonte di un'altra regione non conta
+
+
+
+def test_main_a_zero_da_tre_giorni_esce_con_0_se_le_fonti_rispondono_e_con_1_se_una_e_in_errore(monkeypatch, tmp_path, capsys):
     from datetime import timedelta, timezone
 
     since = (datetime.now(timezone.utc).date() - timedelta(days=2)).isoformat()  # oggi è il 3° giorno a zero
     health = {"sources": {}, "outages": [], "regions": {"molise": {"lastEvents": 2, "zeroSince": since}}}
     code, _ = main_molise(monkeypatch, tmp_path, health)
+    assert code == 0  # le fonti rispondono: avviso, non errore (la conservazione degli eventi è già scaduta: HOLD_DAYS invariato)
+    assert "molise: 0 eventi, la fonte ha risposto senza errori e senza eventi futuri (a zero da 3 giorni (soglia 3))" in capsys.readouterr().out
+    code, _ = main_molise(monkeypatch, tmp_path, health, fonte=Rotta(httpx.HTTPError("timeout")))
     assert code == 1
     assert "molise: a zero da 3 giorni (soglia 3)" in capsys.readouterr().err
 
