@@ -102,7 +102,7 @@ Le scritture avvengono in quest'ordine: `events` e bundle delle liste, copertura
 ### Quando e dove gira
 
 - **Scaricamento dal Mac mini** (`.github/workflows/scarica-fonti.yml`): il job `scarica` gira sul runner self-hosted del Mac mini. Legge le fonti che il runner GitHub non raggiunge (`sources/mac-mini.txt`, `scarica.py`) e pubblica l'artifact `fonti-mac`. Non ha segreti e non accede a Firestore. Parte alle 06:45 UTC, con il cron di GitHub alle 07:30 come riserva.
-- **Import** (`.github/workflows/import-events.yml`): parte alle 08:17 UTC, dopo il reset della quota Firestore. L'avvio puntuale viene dal Cron Trigger del Worker `scheduler/` (`scheduler/wrangler.toml`), che chiama `workflow_dispatch` con `auto=true`. Il cron di GitHub alle 10:17 è la riserva, e il job `guard` evita il doppio import.
+- **Import** (`.github/workflows/import-events.yml`): parte alle 08:17 UTC, dopo il reset della quota Firestore. L'avvio puntuale viene dal Cron Trigger del Worker `scheduler/` (`scheduler/wrangler.toml`), che chiama `workflow_dispatch` con `auto=true`. Il cron di GitHub alle 10:17 è la riserva, e il job `guard` evita il doppio import: salta ogni avvio automatico se nel giorno d'import (08:17-08:17 UTC) c'è già un import completo, e una riserva che parte prima delle 08:17 UTC (arrivano anche di notte) salta sempre se l'import di ieri c'è, così l'import usa i dati freschi del Mac.
 - Job in ordine: `guard`, `plan` (pytest e matrice delle regioni), `import` (una regione per job, 4 in parallelo, che rilegge l'artifact `fonti-mac`), `cleanup` (`cleanup.py`, riepilogo, `sitemap.py build` che scrive anche il bundle `weekend`, controllo del calo) e `avviso-calo`.
 
 ```mermaid
