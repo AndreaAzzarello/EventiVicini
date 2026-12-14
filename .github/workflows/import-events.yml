@@ -180,7 +180,7 @@ jobs:
           path: tools/importer/health.json
           key: importer-health-${{ matrix.region }}-${{ github.run_id }}
           restore-keys: importer-health-${{ matrix.region }}-
-      # Dati scaricati dal Mac mini (#54): artifact dell'ultimo scarica-fonti riuscito su main. Passo senza segreti; se manca o
+      # Dati scaricati dal Mac mini (#54): ultimo artifact fonti-mac non scaduto prodotto da un run su main (anche se i run successivi di scarica-fonti non ne hanno). Passo senza segreti; se manca o
       # fallisce, le fonti del Mac restano saltate come prima. I file sono dati non fidati: l'importer li rivalida (filesource.py).
       - name: Dati del Mac mini
         id: mac
