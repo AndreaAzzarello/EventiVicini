@@ -263,6 +263,6 @@ stateDiagram-v2
 
 ## Da verificare
 
-- **Riserva dello scaricamento dal Mac mini**: il commento in testa a `scarica-fonti.yml` parla di un job `guard` che salta la riserva delle 07:30. Non ho verificato se l'import delle 08:17 aspetta l'artifact del giorno o legge l'ultimo disponibile (`ci_report.py mac-artifact`).
+- **Riserva dello scaricamento dal Mac mini**: il commento in testa a `scarica-fonti.yml` parla di un job `guard` che salta la riserva delle 07:30. L'import delle 08:17 non aspetta l'artifact del giorno: legge l'ultimo non scaduto prodotto su `main` (`ci_report.py mac-artifact`, dall'elenco degli artifact), anche se i run successivi non ne hanno.
 - **Cache delle statistiche di `/regione`**: [importer.md](importer.md) dice «cache 5 minuti», ma `monthStats` in `firestore.ts` usa `FRESH.one` (1 ora) in memoria e nella Cache API. Va chiarito quale delle due fonti aggiornare.
 - **Commenti non allineati**: il docstring di `tools/importer/bundles.py` dice «lettura pubblica» per `bundles`, mentre le regole permettono la lettura solo all'admin. Il commento di `firestore.rules` elenca solo `g_`, `c_`, `sitemap` e `coverage`, e non `weekend` né `sm_*`.
