@@ -4,8 +4,9 @@ name: Scarica fonti dal Mac mini
 # Nessun segreto, nessun accesso a Firestore: pubblica solo l'artifact `fonti-mac`, che l'importer rilegge e rivalida.
 # Solo `schedule` e `workflow_dispatch`, solo da main. Avvio puntuale alle 06:45 UTC dal Worker `scheduler/` (Cron Trigger →
 # workflow_dispatch), come per l'import; il cron di GitHub (07:30 UTC) è la riserva, perché può ritardare o saltare.
-# Il job `guard` salta la riserva se oggi (UTC, dalle 06:00) esiste già un run riuscito, in corso o in coda: niente doppie
-# esecuzioni. 06:45 UTC = 07:45 CET / 08:45 CEST, prima dell'import (08:17 UTC); il Mac è sempre acceso (solo lo schermo si spegne).
+# Il job `guard` (ci_report.py mac-guard) salta la riserva se nella finestra 06:45-06:45 UTC c'è già un run in cui `scarica` è
+# riuscito o in corso (un run che l'ha saltato non conta); prima delle 06:45 guarda la finestra di ieri. Niente doppie
+# esecuzioni; le partenze del Worker e i lanci manuali non sono controllati. 06:45 UTC = 07:45 CET / 08:45 CEST, prima dell'import (08:17 UTC); il Mac è sempre acceso (solo lo schermo si spegne).
 on:
   schedule:
     - cron: "30 7 * * *"
@@ -32,22 +33,15 @@ jobs:
       actions: read
     outputs:
       go: ${{ steps.check.outputs.go }}
-    defaults:
-      run:
-        working-directory: .
     steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-        run: |
-          go=true
-          if [ "$EVENT" = "schedule" ]; then
-            since="$(date -u +%F)T06:00:00Z"
-            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scarica-fonti.yml/runs?per_page=30"               --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID) | select(.created_at >= \"$since\") | select(.status != \"completed\" or .conclusion == \"success\")] | length")
-            if [ "${n:-0}" -gt 0 ]; then go=false; echo "Oggi c'è già un run di scarica-fonti ($n): salto la riserva."; fi
-          fi
-          echo "go=$go" >> "$GITHUB_OUTPUT"
+        run: python ci_report.py mac-guard
 
   scarica:
     needs: guard
