@@ -347,14 +347,15 @@ def is_full_import(run: dict, jobs: list[dict]) -> bool:
 
 
 WORKER_UTC = (8, 17)  # ora UTC del Cron Trigger del Worker (scheduler/wrangler.toml, «17 8 * * *»): un test li tiene allineati
+MAC_UTC = (6, 45)  # idem per scarica-fonti.yml (Mac mini), «45 6 * * *»
 
 
-def window_start(now: datetime) -> datetime:
+def window_start(now: datetime, at: tuple[int, int] = WORKER_UTC) -> datetime:
     """Inizio del «giorno d'import» in corso: l'ultima volta che l'orologio ha segnato WORKER_UTC. Il giorno d'import va da quell'ora
     alla stessa ora del giorno dopo (come il reset della quota Firestore, che avviene prima), non da mezzanotte UTC: un'esecuzione
     notturna di riserva appartiene all'import del giorno prima, non a quello che il Worker farà alle 08:17."""
     now = now.astimezone(timezone.utc)
-    start = now.replace(hour=WORKER_UTC[0], minute=WORKER_UTC[1], second=0, microsecond=0)
+    start = now.replace(hour=at[0], minute=at[1], second=0, microsecond=0)
     return start if now >= start else start - timedelta(days=1)
 
 
@@ -362,12 +363,12 @@ def started_at(run: dict, jobs: list[dict] | None = None) -> datetime:
     """Avvio effettivo del run. Non `created_at` (una riserva creata alle 01:59 può partire alle 15:15) e non `run_started_at` da solo:
     un re-run («Re-run failed jobs») lo sposta in avanti (13/12: avviato alle 01:59, run_attempt 2 alle 15:15) e un import di ieri
     sembrerebbe di oggi. Il job `guard` conserva l'ora originale, quindi vale il suo `started_at`; senza, run_started_at e created_at."""
-    guard_job = [j["started_at"] for j in jobs or [] if MARKER.match(j.get("name", "")) and j.get("started_at")]
+    guard_job = [j["started_at"] for j in jobs or [] if (MARKER.match(j.get("name", "")) or j.get("name") == "guard") and j.get("started_at")]
     raw = min(guard_job) if guard_job else run.get("run_started_at") or run["created_at"]
     return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
-def import_done_today(runs: list[dict], since: datetime, current_id: int, jobs_of) -> bool:
+def import_done_today(runs: list[dict], since: datetime, current_id: int, jobs_of, counts=is_full_import) -> bool:
     """True se dall'inizio del giorno d'import (`since`) è già partito un altro import completo: in corso o terminato, riuscito o no.
     jobs_of(run_id) → job del run [{name, conclusion, started_at}]. Un run che ha saltato per il guard non è un import (vedi is_full_import).
     I job si leggono solo dei run che possono contare: l'avvio originale non è mai dopo run_started_at."""
@@ -375,7 +376,7 @@ def import_done_today(runs: list[dict], since: datetime, current_id: int, jobs_o
         if r["id"] == current_id or r["event"] not in ("schedule", "workflow_dispatch") or started_at(r) < since:
             continue
         jobs = jobs_of(r["id"])
-        if started_at(r, jobs) >= since and is_full_import(r, jobs):
+        if started_at(r, jobs) >= since and counts(r, jobs):
             return True
     return False
 
@@ -403,24 +404,60 @@ def guard_decision(auto: bool, event: str, now: datetime, runs: list[dict], curr
     return True, "Nessun import completo oggi: parto.", ""
 
 
-def guard() -> bool:
-    """Scrive go=true/false in GITHUB_OUTPUT e l'esito nel riepilogo del run. AUTO = schedule o auto=true, EVENT = github.event_name."""
+def is_mac_run(run: dict, jobs: list[dict]) -> bool:
+    """Giro del Mac che vale: `scarica` eseguito e riuscito o in corso (con `if-no-files-found: error` riuscito = artifact c'è).
+    Un run che ha saltato `scarica` per il guard risulta success ma non ha dati; uno `scarica` fallito non conta, così la riserva riprova."""
+    if run["event"] not in ("schedule", "workflow_dispatch") or run.get("conclusion") in ("cancelled", "skipped"):
+        return False
+    return any(j["name"] == "scarica" and j["conclusion"] in ("success", None) for j in jobs)
+
+
+def mac_guard_decision(event: str, now: datetime, runs: list[dict], current_id: int, jobs_of) -> tuple[bool, str, str]:
+    """(go, messaggio, avviso) per scarica-fonti.yml. workflow_dispatch (Worker, lanci manuali) parte sempre. Una riserva `schedule` guarda
+    la finestra 06:45-06:45 UTC in corso; prima delle 06:45 è quella di ieri e, se manca il giro, il Worker non è partito."""
+    if event != "schedule":
+        return True, "Avvio dal Worker o manuale: parto.", ""
+    start = window_start(now, MAC_UTC)
+    if import_done_today(runs, start, current_id, jobs_of, is_mac_run):
+        return False, "Giro del Mac già fatto o in corso nella finestra: salto la riserva.", ""
+    if start.date() < now.astimezone(timezone.utc).date():
+        return True, "Riserva prima delle 06:45 UTC e nessun giro ieri: parto.", \
+            "Worker del Mac non partito alle 06:45 di ieri: la riserva scarica ora"
+    return True, "Nessun giro del Mac nella finestra: parto.", ""
+
+
+def guard(workflow: str = "import-events.yml", title: str = "Import: riserva senza Worker", at: tuple[int, int] = WORKER_UTC,
+          decide=None) -> bool:
+    """Scrive go=true/false in GITHUB_OUTPUT e l'esito nel riepilogo del run. AUTO = schedule o auto=true, EVENT = github.event_name.
+    Con `decide` (Mac) la decisione è sua; se GitHub non risponde parte."""
     repo, now = os.environ.get("GITHUB_REPOSITORY", ""), datetime.now(timezone.utc)
-    auto = os.environ.get("AUTO") == "true"
+    auto = (os.environ.get("EVENT") == "schedule") if decide else os.environ.get("AUTO") == "true"  # il dispatch non interroga l'API
     runs: list[dict] = []
 
     def gh(path: str) -> dict:
         return json.loads(subprocess.run(["gh", "api", f"repos/{repo}/{path}"], capture_output=True, text=True,
                                          check=True).stdout)
 
-    if auto:  # created= va indietro di un giorno oltre l'inizio: un run creato prima può essere partito dopo (concurrency)
-        since = (window_start(now) - timedelta(days=1)).strftime("%Y-%m-%d")
-        runs = gh(f"actions/workflows/import-events.yml/runs?created=>={since}&per_page=50")["workflow_runs"]
-    go, msg, warn = guard_decision(auto, os.environ.get("EVENT", ""), now, runs, int(os.environ.get("GITHUB_RUN_ID", 0)),
-                                   lambda rid: gh(f"actions/runs/{rid}/jobs?per_page=100")["jobs"])
+    def jobs_of(rid: int) -> list[dict]:
+        return gh(f"actions/runs/{rid}/jobs?per_page=100")["jobs"]
+
+    run_id, event = int(os.environ.get("GITHUB_RUN_ID", 0)), os.environ.get("EVENT", "")
+    try:
+        if auto:  # created= va indietro di un giorno oltre l'inizio: un run creato prima può essere partito dopo (concurrency)
+            since = (window_start(now, at) - timedelta(days=1)).strftime("%Y-%m-%d")
+            runs = gh(f"actions/workflows/{workflow}/runs?created=>={since}&per_page=50")["workflow_runs"]
+        if decide:
+            go, msg, warn = decide(event, now, runs, run_id, jobs_of)
+        else:
+            go, msg, warn = guard_decision(auto, event, now, runs, run_id, jobs_of)
+    except (subprocess.CalledProcessError, ValueError, KeyError):
+        if not decide:
+            raise
+        # shortcut: un doppio giro costa 40 minuti del Mac, un giorno saltato dati vecchi; se GitHub non risponde la riserva parte
+        go, msg, warn = True, "Il guard non ha letto i run di GitHub: parto.", "Guard del Mac: run non letti, la riserva scarica comunque."
     print(msg)
     if warn:
-        print(f"::warning title=Import: riserva senza Worker::{warn}")
+        print(f"::warning title={title}::{warn}")
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as f:
             f.write(f"**Guard**: {msg}" + (f" ⚠️ {warn}" if warn else "") + chr(10))
@@ -563,6 +600,9 @@ def main(argv: list[str]) -> int:
         return 0  # mai un errore: l'import prosegue anche senza i dati del Mac
     if argv[:1] == ["guard"]:
         guard()
+        return 0
+    if argv[:1] == ["mac-guard"]:
+        guard("scarica-fonti.yml", "Mac: riserva senza Worker", MAC_UTC, mac_guard_decision)
         return 0
     if argv[:1] == ["retry"] and len(argv) > 1:
         sys.stdout.reconfigure(line_buffering=True)

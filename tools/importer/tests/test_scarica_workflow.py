@@ -17,8 +17,8 @@ def test_la_riserva_di_github_parte_dopo_il_worker_e_prima_dell_import():
 def test_il_guard_salta_la_riserva_e_lo_scarica_dipende_da_lui():
     guard = WF.split("  guard:\n")[1].split("\n  scarica:\n")[0]
     assert "runs-on: ubuntu-latest" in guard and "actions: read" in guard and "contents: read" in guard
-    assert 'EVENT" = "schedule"' in guard and "GITHUB_RUN_ID" in guard  # i dispatch del Worker passano sempre
-    assert "status != " in guard and 'conclusion == ' in guard  # contano in corso, in coda e riusciti, non falliti/annullati
+    assert "python ci_report.py mac-guard" in guard and "EVENT: ${{ github.event_name }}" in guard  # regole in test_guard_mac.py
+    assert "persist-credentials: false" in guard and "working-directory: ." not in guard  # checkout senza credenziali, gira in tools/importer
     scarica = WF.split("\n  scarica:\n")[1]
     assert "needs: guard" in scarica and "needs.guard.outputs.go == 'true'" in scarica
     assert "runs-on: [self-hosted, macOS, ARM64, mac-eventi]" in scarica
