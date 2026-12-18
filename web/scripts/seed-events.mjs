@@ -155,7 +155,8 @@ export function seedEvents(now, { xss = false, big = false, bench = false } = {}
 				imageUrl: 'javascript:alert(6)',
 				ticketUrl: 'javascript:alert(7)',
 				source: 'scraper',
-				sourceUrl: 'javascript:alert(8)'
+				sourceUrl: 'javascript:alert(8)',
+				infoUrl: 'javascript:alert(13)'
 			}),
 			ev('xssDue', 'modena', {
 				title: 'Titolo\r\nBEGIN:VEVENT\r\nSUMMARY:iniettato\r\nEND:VEVENT',
@@ -168,7 +169,8 @@ export function seedEvents(now, { xss = false, big = false, bench = false } = {}
 				imageUrl: 'https://example.org/x.jpg" onerror="alert(10)',
 				ticketUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxMSk8L3NjcmlwdD4=',
 				source: 'scraper',
-				sourceUrl: 'https://example.org/a b"><script>alert(12)</script>'
+				sourceUrl: 'https://example.org/a b"><script>alert(12)</script>',
+				infoUrl: 'https://x"><svg onload=alert(14)>'
 			})
 		);
 	}
