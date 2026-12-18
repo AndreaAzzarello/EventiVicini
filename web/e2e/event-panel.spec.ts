@@ -29,6 +29,17 @@ test('la card apre la scheda sul posto: URL dell’evento, titolo col focus, nes
 	await expect(page.locator('h1')).toContainText('Cosa succede');
 });
 
+// Le righe dei bundle non portano la fonte: la scheda non dice «Redazione di Eventi Vicini» per un evento altrui, ma rimanda alla pagina.
+test('la scheda di un evento da bundle rimanda alla pagina completa, mai «Redazione»', async ({ page }) => {
+	const { link, href } = await firstCard(page);
+	await link.click();
+	const panel = page.getByTestId('event-panel');
+	await expect(panel).toBeVisible();
+	const full = panel.getByRole('link', { name: 'vedi pagina completa', exact: true });
+	await expect(full).toHaveAttribute('href', href);
+	await expect(panel.getByText('Redazione di Eventi Vicini')).toHaveCount(0);
+});
+
 test('Esc e Indietro chiudono la scheda e riportano alla stessa vista, col focus sulla card', async ({ page }) => {
 	const { link, href } = await firstCard(page);
 	await link.click();

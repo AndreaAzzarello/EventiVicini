@@ -171,6 +171,20 @@ export function seedEvents(now, { xss = false, big = false, bench = false } = {}
 				source: 'scraper',
 				sourceUrl: 'https://example.org/a b"><script>alert(12)</script>',
 				infoUrl: 'https://x"><svg onload=alert(14)>'
+			}),
+			// Unico evento ostile con link che sopravvivono a safeUrl (codificati dal parser): prova rel/target di infoUrl e fonte, e l'https delle immagini
+			ev('xssTre', 'modena', {
+				title: 'Prova tre </title><script>alert(15)</script>',
+				shortDescription: '</title><meta property="og:title" content="falso"> alert(15)',
+				category: 'culture',
+				startTime: at(1, 21),
+				endTime: at(1, 22),
+				imageUrl: 'http://example.org/tre.jpg',
+				imageMiniUrl: 'javascript:alert(18)',
+				imagePreviewUrl: 'http://example.org/tre-400.jpg',
+				source: 'scraper',
+				sourceUrl: 'https://www.destinationflorence.com/it/eventi/x"><img src=x onerror=alert(17)>',
+				infoUrl: 'https://example.org/a b"><svg onload=alert(16)>'
 			})
 		);
 	}

@@ -13,7 +13,8 @@ export const xssUno = () =>
 		tags: ['family', '<script>alert(5)</script>'],
 		imageUrl: 'javascript:alert(6)',
 		ticketUrl: 'javascript:alert(7)',
-		sourceUrl: 'javascript:alert(8)'
+		sourceUrl: 'javascript:alert(8)',
+		infoUrl: 'javascript:alert(13)'
 	});
 
 export const xssDue = () =>
@@ -25,5 +26,6 @@ export const xssDue = () =>
 		address: 'data:text/html,<script>alert(9)</script>',
 		imageUrl: 'https://example.org/x.jpg" onerror="alert(10)',
 		ticketUrl: 'data:text/html;base64,PHNjcmlwdD5hbGVydCgxMSk8L3NjcmlwdD4=',
-		sourceUrl: 'https://example.org/a b"><script>alert(12)</script>'
+		sourceUrl: 'https://example.org/a b"><script>alert(12)</script>',
+		infoUrl: 'https://x"><svg onload=alert(14)>'
 	});

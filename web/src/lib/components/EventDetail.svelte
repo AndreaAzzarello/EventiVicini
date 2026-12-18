@@ -215,7 +215,7 @@
 		{#if vendor && !offSale}I biglietti li vende {vendor}: il pulsante apre il suo sito, dove valgono le sue condizioni.{/if}
 	</p>
 
-	{#if panel}<p class="fonte muted">Fonte: {@render fonteBody()}{#if e.infoUrl && infoHost} · <a href={e.infoUrl} target="_blank" rel="noopener noreferrer nofollow">Sito dell’organizzatore</a>{/if}</p>{/if}
+	{#if panel}<p class="fonte muted">Fonte: {#if e.sourceUnknown}<a href={eventPath(e)} data-sveltekit-preload-data="off">vedi pagina completa</a>{:else}{@render fonteBody()}{/if}{#if e.infoUrl && infoHost} · <a href={e.infoUrl} target="_blank" rel="noopener noreferrer nofollow">Sito dell’organizzatore</a>{/if}</p>{/if}
 
 	<div class="report-row">
 		<ReportDialog eventId={e.id} title={e.title} {contact} />
