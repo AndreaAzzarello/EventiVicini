@@ -1,5 +1,6 @@
 import { geohashForLocation } from 'geofire-common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fromData } from '$lib/event';
 import { FIELDS, cellsAround, rowToEvent } from './bundles';
 
 vi.mock('$env/dynamic/private', () => ({ env: {} }));
@@ -23,6 +24,16 @@ describe('rowToEvent', () => {
 	it('ricostruisce la card dai campi nell\'ordine di FIELDS', () => {
 		const row: unknown[] = FIELDS.map((f) => ({ id: 'a1', title: 'Jazz', startTime: 1, endTime: 2, category: 'music', lat: 44.6, lng: 10.9, tags: ['kids'], longRunning: false, approxLocation: true, city: 'Modena' })[f] ?? '');
 		expect(rowToEvent(row)).toMatchObject({ id: 'a1', title: 'Jazz', category: 'music', city: 'Modena', approxLocation: true, tags: ['kids'] });
+	});
+});
+
+describe('rowToEvent: fonte sconosciuta', () => {
+	it('la riga di un bundle non porta source: sourceUnknown, che il pannello usa per non dire «Redazione»', () => {
+		expect(FIELDS).not.toContain('source');
+		expect(rowToEvent(FIELDS.map((f) => ({ id: 'a1', title: 'Jazz' })[f] ?? '')).sourceUnknown).toBe(true);
+	});
+	it('un documento intero (fromData) non ha la chiave', () => {
+		expect('sourceUnknown' in fromData('a1', { title: 'Jazz', source: 'scraper', sourceUrl: 'https://www.destinationflorence.com/it/eventi/x' })).toBe(false);
 	});
 });
 

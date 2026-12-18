@@ -13,7 +13,11 @@ export const FIELDS = [
 /** Una riga del bundle → Event (i campi che non servono a liste e mappa restano ai default). */
 export function rowToEvent(row: unknown[]): Event {
 	const [id, ...rest] = row;
-	return fromData(String(id), Object.fromEntries(rest.map((v, i) => [FIELDS[i + 1], v])));
+	const m = Object.fromEntries(rest.map((v, i) => [FIELDS[i + 1], v]));
+	const e = fromData(String(id), m);
+	// Senza source nei FIELDS il default «manual» direbbe «Redazione di Eventi Vicini» per ogni fonte: il pannello rimanda alla pagina.
+	if (!('source' in m)) e.sourceUnknown = true;
+	return e;
 }
 
 /** Righe di un bundle (possono essere divise in più documenti: si concatenano). */

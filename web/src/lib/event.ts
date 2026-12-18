@@ -79,6 +79,8 @@ export interface Event extends EventInput {
 	imagePreviewUrl?: string;
 	/** Sito dell'organizzatore (Open Data Hub, #74): link in uscita, http o https. Assente se la fonte non lo dà. */
 	infoUrl?: string;
+	/** Riga di bundle senza la colonna source: la fonte non si conosce e si vede solo nella pagina completa. Mai nei documenti. */
+	sourceUnknown?: true;
 	createdAt?: number;
 	updatedAt?: number;
 }
