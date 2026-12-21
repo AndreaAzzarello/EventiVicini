@@ -440,7 +440,9 @@ class DesignComuniHtmlAdapter(RowSource):
                 raise httpx.HTTPError(f"robots.txt vieta la pagina eventi (Disallow): {starts[0]}")
             raise httpx.HTTPError(f"pagina eventi assente o non leggibile ({', '.join(dict.fromkeys(why)) or 'nessuna risposta'}): {starts[0]}")
         if listing and not found:
-            log.info("%s: lista senza link a eventi: %s", self.name, describe_page(first, cached))
+            log.info("%s: lista senza link a eventi: %s", self.name, desc := describe_page(first, cached))
+            if "titolo «One moment, please...»" in desc:  # pagina anti-bot: fonte saltata (eventi conservati), non «ok, 0 eventi»
+                raise httpx.HTTPError(f"pagina anti-bot «One moment, please...»: {listing}")
         if listing:
             path = urlsplit(listing).path.rstrip("/")
             # La sitemap senza URL utili si salta per 7 giorni, ma solo se la lista ha dato link: una lista vuota (AJAX, nessun
