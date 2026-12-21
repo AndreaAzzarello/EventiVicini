@@ -43,6 +43,8 @@ DROP_REGION_PCT = 0.20  # una regione sotto la media di oltre il 20% avvisa
 DROP_REGION_MIN_AVG = 30  # sotto questa media (eventi per regione) il numero è rumore (Molise, Basilicata)
 DROP_REGION_MIN_DELTA = 10  # e il calo deve valere almeno tanti eventi: in una regione piccola il 20% sono pochi eventi (Umbria 30/11: -7,5)
 DROP_SOURCE_MIN = 10  # una fonte con almeno tanti eventi in ognuno dei giorni della finestra che oggi è a zero, senza errore, avvisa
+ZERO_GROUP_MIN = 4  # fonti attive della stessa rete (run.zeroed_groups) a zero senza errore nello stesso giorno: avviso rosso
+ZERO_GROUP_SHARE = 0.5  # e almeno questa quota delle fonti attive della rete (la fine degli eventi natalizi azzera fonti sparse su molti hosting)
 DROP_HISTORY_DAYS = 14  # storico conservato nella cache
 DROP_KEEP_SOURCE_MAX = 5  # nello storico restano solo le fonti che hanno avuto almeno tanti eventi in un giorno
 
@@ -135,8 +137,9 @@ def check_drop(stats: list[dict], history: dict, today: str, explained: list[str
     DROP_MIN_DAYS giorni di storico e media da DROP_REGION_MIN_AVG). Agli eventi di oggi si sommano quelli delle fonti saltate
     (`skipped_sources`: restano in Firestore e sono ancora visibili): un calo che sparisce con quella somma è spiegato dalle fonti
     saltate, non avvisa e finisce in `explained` (segnale giallo, se la lista è passata). Fonte: avvisa se oggi ha risposto (nessun
-    errore: le fonti in errore non sono in `source_events`) con zero eventi, mentre in ognuno dei giorni della finestra ne aveva
-    almeno DROP_SOURCE_MIN.
+    errore: le fonti in errore non sono in `source_events`) con zero eventi, mentre in almeno DROP_MIN_DAYS giorni della finestra ne
+    aveva DROP_SOURCE_MIN o più. Gruppo di rete (`zeroed_groups` di run.py): ZERO_GROUP_MIN o più fonti attive della stessa rete, e
+    almeno ZERO_GROUP_SHARE di quelle attive, a zero senza errore (caso Macerata: fonti piccole, nessuna sopra la soglia per fonte).
     history: {"days": {AAAA-MM-GG: {"regions": {slug: n}, "sources": {"regione/fonte": n}}}}; per la regione si salvano gli eventi
     visibili (oggi + fonti saltate). Oggi non entra nel confronto, quindi rilanciare lo stesso giorno dà lo stesso esito."""
     days = history.get("days") if isinstance(history.get("days"), dict) else {}
@@ -164,8 +167,13 @@ def check_drop(stats: list[dict], history: dict, today: str, explained: list[str
                 msgs.append(head + (f"; contando i {comp} eventi delle fonti saltate sarebbero {events + comp}" if comp else ""))
         for name, n in sorted((s.get("source_events") or {}).items()):
             vals = [days[d]["sources"][f"{region}/{name}"] for d in past if f"{region}/{name}" in days[d].get("sources", {})]
-            if n == 0 and len(vals) >= DROP_MIN_DAYS and min(vals) >= DROP_SOURCE_MIN:
-                msgs.append(f"Fonte {region}/{name}: oggi 0 eventi senza errore, media degli ultimi {len(vals)} giorni {sum(vals) / len(vals):.1f}")
+            big_days = [v for v in vals if v >= DROP_SOURCE_MIN]  # un solo zero nella finestra (anti-bot, ieri) non zittisce l'avviso
+            if n == 0 and len(vals) >= DROP_MIN_DAYS and len(big_days) >= DROP_MIN_DAYS:
+                msgs.append(f"Fonte {region}/{name}: oggi 0 eventi senza errore, media degli ultimi {len(big_days)} giorni con eventi {sum(big_days) / len(big_days):.1f}")
+        for g in s.get("zeroed_groups") or []:
+            if len(g["zeroed"]) >= ZERO_GROUP_MIN and len(g["zeroed"]) >= g["active"] * ZERO_GROUP_SHARE:
+                msgs.append(f"Regione {g['region']}, rete {g['net']}: {len(g['zeroed'])} fonti su {g['active']} attive a 0 eventi senza errore: "
+                            f"{', '.join(g['zeroed'][:12])}{'…' if len(g['zeroed']) > 12 else ''}")
     today_doc = days.get(today, {"regions": {}, "sources": {}})
     new_days = {**days, today: {"regions": {**today_doc.get("regions", {}), **{r: n for r, n in visible.items()}},
                                 "sources": {**today_doc.get("sources", {}), **{f"{s['region']}/{n}": v for s in stats if s.get("region") for n, v in (s.get("source_events") or {}).items()}}}}
@@ -251,7 +259,7 @@ def skipped_report(stats: list[dict]) -> tuple[list[str], list[str]]:
     if not skipped:
         return lines, warnings
     share = len(skipped) / max(1, total)
-    big = [x for x in skipped if x["before"] > BIG_COMUNE]
+    big = [x for x in skipped if x["before"] > BIG_COMUNE and not x.get("regional")]  # «ieri» di una fonte regionale è il totale della regione
     lines += ["", f"### ⚠️ Fonti saltate: {len(skipped)} su {total} ({share:.0%})", "",
               "Non hanno risposto nemmeno al secondo tentativo: i loro eventi restano in Firestore e la copertura di ieri è stata mantenuta.", "",
               "| comune | regione | eventi ieri | errore |", "|---|---|---|---|"]
