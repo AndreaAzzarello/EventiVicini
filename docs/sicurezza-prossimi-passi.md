@@ -70,3 +70,12 @@ Dall'audit di sicurezza del 30 ottobre 2026 (run-1). Le correzioni a basso costo
 - Sitemap: senza città per il Molise (limite di 500 eventi); `/regione/molise` risponde 200. Da valutare insieme al ticket su Modena.
 - Mappa (Leaflet), errore in produzione: `Uncaught TypeError: Cannot read properties of undefined (reading '_leaflet_pos')` da `getCenter` → `_getCenterLayerPoint`, durante un evento della mappa (segnalato il 3 novembre 2026). Ipotesi, non verificata: un handler di `moveend`/`zoomend` chiama `getCenter()` dopo `map.remove()` o durante un'animazione al cambio pagina. Probabilmente è la stessa causa del test e2e `desktop.spec.ts` (mappa) instabile (race con `draw()` su `zoomend`). Da aprire come ticket a parte, nessuna correzione fatta.
 - Ping `apis.google.com/js/gen_204` bloccato dalla CSP in circa 1 caricamento su 40: telemetria dello script di Google, il login non ne dipende; volutamente non autorizzato (il test e2e lo ignora, vedi `web/e2e/headers.spec.ts`).
+
+## Strix: scansione dinamica da rifare
+- **Quando.** Rifare la scansione (prima `scan2b`, poi `scan1`) dopo il 17 gennaio 2027, ore 14:26 (ora italiana), quando si azzera la finestra d'uso dell'abbonamento ChatGPT. In alternativa, a scelta di Andrea, con una chiave API a pagamento.
+- **Dove.** Solo sul lab locale con emulatori, mai in produzione.
+- **Prima di ogni scansione.** Riattivare il firewall del lab con `firewall.sh`: le regole iptables stanno in memoria e si perdono al riavvio di WSL. Il launcher `strix_run.sh` richiede `000` (connessione negata) verso Internet e verso la produzione.
+- **Prerequisiti.** `jq` installato; esclusioni di porta Windows per 8080, 9099 e 9150 già riservate.
+- **Risultati.** `strix_runs/` è in `.gitignore` e non va mai committata.
+- **A fine scansione.** Ctrl+C del lab e verifica che risulti «chiuso».
+- **Nel frattempo.** La copertura è data dai test e2e ostili (24 test, PR #153 e #154).
