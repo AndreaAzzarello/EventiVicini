@@ -1086,6 +1086,15 @@ def zeroed_groups(collected: dict[str, dict], health: dict | None, today: date, 
     return [g for g in out.values() if g["zeroed"]]
 
 
+def idle_sources(collected: dict[str, dict], health: dict | None, today: date) -> list[dict]:
+    """Fonti attive senza eventi da 4 settimane (`sourcehealth.idle`) tra quelle di questo import, senza le regionali (non sono
+    righe del registro: `activate.py --declassa` non le conosce). Solo per il riepilogo. Funzione pura: nessuna rete."""
+    out = [{"region": slugify(SOURCES[n].region), "city": SOURCES[n].city, "name": n,
+            "lastEventsAt": ((health or {}).get("sources") or {}).get(n, {}).get("lastEventsAt", "")}
+           for n in sourcehealth.idle(health, today) if n in collected and n in SOURCES and not is_regional(SOURCES[n])]
+    return sorted(out, key=lambda x: (x["region"], x["city"]))
+
+
 def summary(stats: dict[str, dict], sources: dict) -> str:
     """Tabella eventi per comune, errori e comuni a zero; va anche nel riepilogo del job GitHub."""
     lines = ["| comune | eventi | senza coordinate | errore |", "|---|---|---|---|"]
@@ -1338,6 +1347,7 @@ def _main(argv: list[str] | None = None) -> int:
             "sources": len(names), "geocode": geocoder.requests, "deferred": len(geocoder.deferred),
             "skipped_sources": skipped_sources(collected, previous), "source_events": source_events(collected), "net": net,
             "zeroed_groups": zeroed_groups(collected, health, now.date(), lambda n: source_net(n, gate)),
+            "idle_sources": idle_sources(collected, health, now.date()),
             "held_regions": [{"region": r} | v for r, v in sorted(held.items())],
             "coverage": coverage_metrics(collected, coverage_docs, state, health, now.date()),
             "retried_ok": sorted(SOURCES[n].city for n, st in collected.items() if st.get("retry") == "ok" or st.get("late") == "ok")}), encoding="utf-8")

@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from activate import check, judge, note_with_reason, select, summary_md  # noqa: E402
+from datetime import date  # noqa: E402
+
+from activate import check, declassa, judge, note_with_reason, select, summary_md  # noqa: E402
 from registry import COLUMNS  # noqa: E402
 
 NOW = 1_800_000_000_000
@@ -107,6 +109,66 @@ def test_riepilogo_del_ricontrollo():
     assert "| Lombardia | 2 | 1 | 1 |" in text and "| Veneto | 1 | 0 | 1 |" in text
     assert "Attivati in Lombardia: Lecco." in text and "Veneto: " not in text.split("Attivati")[-1]
     assert "**Totale**: 3 rivalutati, 1 attivati." in text
+
+
+OGGI = date(2026, 12, 21)
+
+
+def test_declassa_tocca_solo_le_righe_indicate_e_il_ricontrollo_le_ritrova():
+    rows = [row(comune="Lecco", stato="attivo"), row(comune="Como", stato="attivo"), row(comune="Sondrio", stato="da_verificare")]
+    prima = [dict(r) for r in rows]
+    assert [r["comune"] for r in declassa(rows, ["lecco"], OGGI)] == ["Lecco"]
+    assert rows[0]["stato"] == "da_verificare"
+    assert rows[0]["note"].startswith("attivazione: dry-run: nessun evento futuro valido (declassata 2026-12-21) | licenza[attivare]")
+    assert rows[1:] == prima[1:]
+    assert [r["comune"] for r in select(rows, None, "nessun evento futuro valido")] == ["Lecco"]  # Sondrio: motivo diverso
+    assert check(rows[0]) is None  # il ricontrollo la rivaluta come una respinta qualunque
+
+
+def test_declassa_nome_sconosciuto_o_non_attivo_o_ambiguo_non_scrive_nulla():
+    rows = [row(comune="Lecco", stato="attivo"), row(comune="Como", stato="candidato"),
+            row(comune="Bagno", stato="attivo", regione="Lombardia"), row(comune="Bagno", stato="attivo", regione="Toscana")]
+    prima = [dict(r) for r in rows]
+    for nomi, parte in ((["zzz"], "zzz: sconosciuto"), (["como"], "como: sconosciuto o non attivo"), (["bagno"], "ambiguo")):
+        with pytest.raises(ValueError, match=parte):
+            declassa(rows, ["lecco"] + nomi, OGGI)
+        assert rows == prima  # nemmeno «lecco», valido
+
+
+def test_declassa_tutto_o_niente_elenca_tutti_i_rifiutati_con_il_motivo():
+    rows = [row(comune="Lecco", stato="attivo"), row(comune="Mano", stato="attivo", note="verificato a mano 2026-03"),
+            row(comune="Lic", stato="attivo", licenza="CC-BY-NC-4.0")]
+    prima = [dict(r) for r in rows]
+    with pytest.raises(ValueError) as e:
+        declassa(rows, ["lecco", "mano", "lic", "zzz"], OGGI)
+    msg = str(e.value)
+    assert "mano: non tornerebbe attiva" in msg and "lic: non tornerebbe attiva" in msg and "zzz: sconosciuto" in msg
+    assert "lecco" not in msg
+    assert rows == prima
+
+
+def test_main_declassa_non_si_combina_e_non_tocca_la_rete(monkeypatch, capsys):
+    import activate
+
+    rows: list[dict] = []
+    scritte = []
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "write_rows", lambda r: scritte.append(r))
+    monkeypatch.setattr(activate.httpx, "Client", lambda *a, **k: pytest.fail("rete"))
+
+    def fresche():
+        rows[:] = [row(comune="Lecco", stato="attivo")]
+
+    fresche()
+    with pytest.raises(SystemExit):
+        activate.main(["--declassa", "lecco", "--tutte"])
+    with pytest.raises(SystemExit):
+        activate.main(["--declassa", "zzz"])
+    assert scritte == [] and rows[0]["stato"] == "attivo"
+    assert activate.main(["--declassa", "lecco", "--dry-run"]) == 0 and scritte == []  # dry-run: niente scrittura
+    fresche()
+    assert activate.main(["--declassa", "lecco"]) == 0 and len(scritte) == 1 and scritte[0][0]["stato"] == "da_verificare"
+    assert "build_source_licenses.py" in capsys.readouterr().out
 
 
 def test_check_vale_anche_dopo_un_primo_passaggio_con_il_motivo_nelle_note():

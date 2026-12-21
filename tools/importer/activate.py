@@ -8,10 +8,11 @@
      (se la fonte non dà le coordinate vale il centro del comune, geocodificato una volta e tenuto in cache).
 
 Tutte le altre restano "da_verificare" con il motivo in `note` ("attivazione: …"). Le righe "manuale", "escluso"
-e quelle già "attivo" non si toccano.
+e quelle già "attivo" non si toccano; fa eccezione solo --declassa, esplicito, che riporta "attivo" a "da_verificare".
 
 Uso:  python activate.py --regione lombardia [--dry-run] [--workers 8]
       python activate.py --tutte --only-reason "nessun evento futuro valido"   # ricontrollo settimanale
+      python activate.py --declassa nome[,nome] [--dry-run]   # fonti attive senza eventi da 4 settimane (riepilogo dell'import)
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import re
 import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -92,7 +93,8 @@ def fetch_events(row: dict, client: httpx.Client, now: datetime) -> tuple[list[d
 
 
 def select(rows: list[dict], regions: set[str] | None, only_reason: str = "") -> list[dict]:
-    """Solo da_verificare e candidato delle regioni indicate (None = tutte): manuale, escluso e attivo non si toccano mai.
+    """Solo da_verificare e candidato delle regioni indicate (None = tutte): manuale, escluso e attivo non si toccano mai
+    (solo `--declassa`, esplicito e per nome, porta una riga attivo a da_verificare: vedi `declassa`).
 
     only_reason: solo le righe respinte l'ultima volta con questo motivo di dry-run (ricontrollo periodico)."""
     prefix = f"attivazione: dry-run: {only_reason}" if only_reason else ""
@@ -122,17 +124,59 @@ def note_with_reason(row: dict, reason: str | None) -> str:
     return note if reason is None else f"attivazione: {reason} | {note}".rstrip(" |")
 
 
+def declassa(rows: list[dict], names: list[str], today: date) -> list[dict]:
+    """Porta da attivo a da_verificare le righe dei nomi indicati (slug del comune), con la nota che `select(..., "nessun evento
+    futuro valido")` riconosce: il ricontrollo settimanale le riattiva se tornano eventi. Tutto o niente: se un nome è sconosciuto,
+    non attivo, ambiguo (più regioni) o la riga non passerebbe `check` (non tornerebbe attiva da sola), ValueError con tutti i
+    rifiutati e nessuna riga modificata."""
+    found: list[dict] = []
+    refused: list[str] = []
+    for name in names:
+        hits = [r for r in rows if r["stato"] == "attivo" and slugify(r["comune"]) == name]
+        if not hits:
+            refused.append(f"{name}: sconosciuto o non attivo")
+        elif len({r["regione"] for r in hits}) > 1 or len(hits) > 1:
+            refused.append(f"{name}: ambiguo, regioni {', '.join(sorted({r['regione'] for r in hits}))}")
+        elif (why := check(hits[0])) is not None:
+            refused.append(f"{name}: non tornerebbe attiva al ricontrollo ({why})")
+        else:
+            found.append(hits[0])
+    if refused:
+        raise ValueError("; ".join(refused))
+    for r in found:
+        r["stato"] = "da_verificare"
+        r["note"] = note_with_reason(r, f"dry-run: nessun evento futuro valido (declassata {today.isoformat()})")
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--regione", action="append", help="regione (ripetibile), per esempio lombardia")
     p.add_argument("--tutte", action="store_true", help="tutte le regioni")
     p.add_argument("--only-reason", default="",
                    help='solo le righe respinte con questo motivo di dry-run, per esempio "nessun evento futuro valido"')
+    p.add_argument("--declassa", default="",
+                   help="nome[,nome]: porta le righe attivo indicate a da_verificare (solo registro, nessuna richiesta di rete)")
     p.add_argument("--dry-run", action="store_true", help="stampa l'esito senza scrivere i CSV")
     p.add_argument("--workers", type=int, default=8, help="comuni in parallelo (1 richiesta/s per host)")
     args = p.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     logsafe.setup(logging.WARNING)
+
+    if args.declassa:
+        if args.regione or args.tutte or args.only_reason:
+            p.error("--declassa non si combina con --regione, --tutte e --only-reason")
+        rows = read_rows()
+        try:
+            done = declassa(rows, [n.strip() for n in args.declassa.split(",") if n.strip()], date.today())
+        except ValueError as e:
+            p.error(f"nessuna riga modificata. {e}")
+        for r in done:
+            print(f"{r['comune']} ({r['regione']}): attivo -> da_verificare")
+        if not args.dry_run:
+            write_rows(rows)
+            print("Ora rigenera la tabella licenze: python build_source_licenses.py")
+        return 0
 
     if not args.regione and not args.tutte:
         p.error("indica --regione <nome> (ripetibile) oppure --tutte")

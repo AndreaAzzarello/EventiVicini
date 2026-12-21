@@ -36,6 +36,18 @@ def test_riepilogo_unico_con_quote():
     assert "oltre il 75%" in summary([{"region": "x", "events": 1, "reads": 40_000, "writes": 0, "unchanged": 0, "hidden": 0}], None)
 
 
+def test_riepilogo_fonti_inattive_solo_informativo():
+    base = {"region": "marche", "events": 1, "reads": 0, "writes": 0, "unchanged": 0, "hidden": 0}
+    idle = [{"region": "marche", "city": "Muta", "name": "muta", "lastEventsAt": ""},
+            {"region": "marche", "city": "Ferma", "name": "ferma", "lastEventsAt": "2026-11-10"}]
+    text = summary([base | {"idle_sources": idle}], None)
+    assert "### Fonti attive senza eventi da 4 settimane" in text and "activate.py --declassa" in text
+    assert "| Ferma | marche | ferma | 2026-11-10 |" in text and "| Muta | marche | muta | mai |" in text
+    assert "⚠️" not in text.split("### Fonti attive senza eventi")[1] and "::warning" not in text
+    assert "Fonti attive senza eventi" not in summary([base], None)
+    assert "Fonti attive senza eventi" not in summary([base | {"idle_sources": []}], None)
+
+
 WEIGHTS = {f"r{i:02d}": w for i, w in enumerate([255, 157, 111, 86, 66, 54, 25, 16, 13, 12, 11, 90, 80, 70, 60, 50, 40, 30, 20, 10])}
 
 
@@ -142,6 +154,12 @@ def test_calo_del_9_per_cento_e_il_fine_settimana_passano():
 def test_la_media_di_sette_giorni_assorbe_il_fine_settimana():
     h = storico({d: {"regions": {"toscana": v}} for d, v in zip(GIORNI_CALO, [220, 220, 220, 220, 220, 190, 180])})  # media ~210
     assert check_drop([{"region": "toscana", "events": 175}], h, DATA_OGGI)[0] == []  # -17% sulla media: sotto soglia
+
+
+def test_le_fonti_inattive_non_cambiano_check_drop():
+    h, st = regione(150)
+    idle = [{"region": "toscana", "city": "X", "name": "x", "lastEventsAt": ""}]
+    assert check_drop(st, h, DATA_OGGI) == check_drop([st[0] | {"idle_sources": idle}], h, DATA_OGGI)
 
 
 def test_senza_storico_sufficiente_non_avvisa():
