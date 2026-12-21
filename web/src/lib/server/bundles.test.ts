@@ -28,9 +28,17 @@ describe('rowToEvent', () => {
 });
 
 describe('rowToEvent: fonte sconosciuta', () => {
-	it('la riga di un bundle non porta source: sourceUnknown, che il pannello usa per non dire «Redazione»', () => {
-		expect(FIELDS).not.toContain('source');
-		expect(rowToEvent(FIELDS.map((f) => ({ id: 'a1', title: 'Jazz' })[f] ?? '')).sourceUnknown).toBe(true);
+	const url = 'https://www.comune.modena.it/eventi/jazz';
+	const row = (m: Record<string, string>, n = FIELDS.length) => FIELDS.slice(0, n).map((f) => ({ id: 'a1', title: 'Jazz', ...m })[f] ?? '');
+	it('riga corta (bundle scritto prima, 23 campi): sourceUnknown, che il pannello usa per non dire «Redazione»', () => {
+		expect(rowToEvent(row({ source: 'scraper', sourceUrl: url }, FIELDS.indexOf('source'))).sourceUnknown).toBe(true);
+	});
+	it('riga lunga con source vuoto: sourceUnknown', () => {
+		expect(rowToEvent(row({})).sourceUnknown).toBe(true);
+	});
+	it('riga lunga con source e sourceUrl: fonte nota', () => {
+		expect(rowToEvent(row({ source: 'scraper', sourceUrl: url }))).toMatchObject({ source: 'scraper', sourceUrl: url });
+		expect('sourceUnknown' in rowToEvent(row({ source: 'scraper', sourceUrl: url }))).toBe(false);
 	});
 	it('un documento intero (fromData) non ha la chiave', () => {
 		expect('sourceUnknown' in fromData('a1', { title: 'Jazz', source: 'scraper', sourceUrl: 'https://www.destinationflorence.com/it/eventi/x' })).toBe(false);

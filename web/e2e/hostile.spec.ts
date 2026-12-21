@@ -130,15 +130,10 @@ async function expectInfoLink(scope: Locator, infoName: string) {
 	expect(await info.getAttribute('href')).toMatch(/^https:\/\/example\.org\/[^"<>\s]*$/);
 }
 
-// Scheda sovrapposta: le righe dei bundle non portano source/sourceUrl, quindi niente fonte né licenza, mai «Redazione», e il rimando alla pagina.
-// TODO con source/sourceUrl in FIELDS: nel pannello si verificheranno anche fonte e licenza (come expectTreLinks).
+// Scheda sovrapposta: le righe dei bundle portano source/sourceUrl, quindi fonte e licenza come nella pagina, mai «Redazione».
 async function expectTrePanelLinks(panel: Locator) {
-	await expectInfoLink(panel, INFO);
-	const full = panel.getByRole('link', { name: 'vedi pagina completa', exact: true });
-	await expect(full).toHaveCount(1);
-	expect(await full.getAttribute('href')).toMatch(/^\/eventi\/[^"<>\s]*-xssTre$/);
+	await expectTreLinks(panel, INFO);
 	await expect(panel.getByText('Redazione di Eventi Vicini')).toHaveCount(0);
-	await expect(panel.locator('svg[onload], img[onerror]')).toHaveCount(0);
 }
 
 async function expectTreLinks(scope: Locator, infoName: string) {

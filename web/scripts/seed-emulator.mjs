@@ -132,7 +132,7 @@ console.log(`Inseriti ${Object.keys(stats).length} documenti in stats`);
 // (prova del ripiego sulle query, valido finché il primo import non li crea).
 if (!process.env.SEED_NO_BUNDLES) {
 	const FIELDS = ['id', 'title', 'startTime', 'endTime', 'category', 'priceType', 'venueName', 'address', 'locality', 'city',
-		'citySlug', 'cityAlt', 'province', 'region', 'lat', 'lng', 'imageUrl', 'tags', 'longRunning', 'approxLocation', 'imageMiniUrl', 'imagePreviewUrl', 'infoUrl']; // in coda, come in bundles.ts/bundles.py
+		'citySlug', 'cityAlt', 'province', 'region', 'lat', 'lng', 'imageUrl', 'tags', 'longRunning', 'approxLocation', 'imageMiniUrl', 'imagePreviewUrl', 'infoUrl', 'source', 'sourceUrl']; // in coda, come in bundles.ts/bundles.py
 	const NUM = new Set(['startTime', 'endTime', 'lat', 'lng']);
 	const rowOf = ({ id, data }) =>
 		FIELDS.map((f) => {

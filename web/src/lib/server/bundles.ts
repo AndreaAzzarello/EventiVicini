@@ -7,7 +7,7 @@ import { geohashForLocation } from 'geofire-common';
 export const FIELDS = [
 	'id', 'title', 'startTime', 'endTime', 'category', 'priceType', 'venueName', 'address', 'locality', 'city',
 	'citySlug', 'cityAlt', 'province', 'region', 'lat', 'lng', 'imageUrl', 'tags', 'longRunning', 'approxLocation',
-	'imageMiniUrl', 'imagePreviewUrl', 'infoUrl' // in coda: le righe dei bundle scritti prima sono più corte e danno campi vuoti
+	'imageMiniUrl', 'imagePreviewUrl', 'infoUrl', 'source', 'sourceUrl' // in coda: le righe dei bundle scritti prima sono più corte e danno campi vuoti
 ];
 
 /** Una riga del bundle → Event (i campi che non servono a liste e mappa restano ai default). */
@@ -15,8 +15,8 @@ export function rowToEvent(row: unknown[]): Event {
 	const [id, ...rest] = row;
 	const m = Object.fromEntries(rest.map((v, i) => [FIELDS[i + 1], v]));
 	const e = fromData(String(id), m);
-	// Senza source nei FIELDS il default «manual» direbbe «Redazione di Eventi Vicini» per ogni fonte: il pannello rimanda alla pagina.
-	if (!('source' in m)) e.sourceUnknown = true;
+	// Riga corta (bundle scritto prima) o source vuoto: il default «manual» direbbe «Redazione di Eventi Vicini» per ogni fonte, il pannello rimanda alla pagina.
+	if (!m.source) e.sourceUnknown = true;
 	return e;
 }
 

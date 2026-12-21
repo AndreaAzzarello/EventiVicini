@@ -29,14 +29,14 @@ test('la card apre la scheda sul posto: URL dell’evento, titolo col focus, nes
 	await expect(page.locator('h1')).toContainText('Cosa succede');
 });
 
-// Le righe dei bundle non portano la fonte: la scheda non dice «Redazione di Eventi Vicini» per un evento altrui, ma rimanda alla pagina.
-test('la scheda di un evento da bundle rimanda alla pagina completa, mai «Redazione»', async ({ page }) => {
-	const { link, href } = await firstCard(page);
-	await link.click();
+// Le righe dei bundle portano la fonte: la scheda la mostra senza aprire la pagina, e non dice «Redazione di Eventi Vicini» per un evento altrui.
+test('la scheda di un evento da bundle mostra la fonte, mai «Redazione» né «vedi pagina completa»', async ({ page }) => {
+	await page.goto('/?luogo=modena');
+	await page.locator('[data-ev-id="seedJazz"] a.stretched').first().click();
 	const panel = page.getByTestId('event-panel');
 	await expect(panel).toBeVisible();
-	const full = panel.getByRole('link', { name: 'vedi pagina completa', exact: true });
-	await expect(full).toHaveAttribute('href', href);
+	await expect(panel.getByRole('link', { name: 'Comune di Modena' })).toHaveAttribute('href', 'https://www.comune.modena.it/eventi/jazz-in-piazza');
+	await expect(panel.getByRole('link', { name: 'vedi pagina completa' })).toHaveCount(0);
 	await expect(panel.getByText('Redazione di Eventi Vicini')).toHaveCount(0);
 });
 
