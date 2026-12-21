@@ -124,6 +124,37 @@ def test_paginazione_segue_last_page(monkeypatch):
     assert list(ADAPTER.events(mock_client(handler), NOW, 60)) == [] and pages == [1, 2, 3]
 
 
+def con_host(raw: dict, host: str, solo_primo: bool = False) -> dict:
+    data = copy.deepcopy(raw)
+    for i in data["data"][:1 if solo_primo else None]:
+        i["permalink"] = i["permalink"].replace(BASE, host)
+    return data
+
+
+def test_tutti_i_permalink_su_un_altro_host_e_errore_con_avviso(monkeypatch, caplog):
+    monkeypatch.setattr(ert.time, "sleep", lambda s: None)
+    body = con_host(RAW, "https://www.visitemiliaromagna.it")
+    with caplog.at_level("WARNING", logger="importer"), pytest.raises(httpx.HTTPError, match="host non riconosciuto.*visitemiliaromagna"):
+        list(ADAPTER.events(mock_client(lambda req: httpx.Response(200, json=body)), NOW, 60))
+    assert any("scartati per host non riconosciuto" in r.message and "www.visitemiliaromagna.it" in r.message for r in caplog.records)
+
+
+def test_un_solo_permalink_su_un_altro_host_avvisa_ma_non_e_errore(monkeypatch, caplog):
+    monkeypatch.setattr(ert.time, "sleep", lambda s: None)
+    body = con_host(RAW, "https://www.visitemiliaromagna.it", solo_primo=True)
+    with caplog.at_level("WARNING", logger="importer"):
+        evs = list(ADAPTER.events(mock_client(lambda req: httpx.Response(200, json=body)), NOW, 60))
+    assert evs and any("scartati per host non riconosciuto" in r.message for r in caplog.records)
+
+
+def test_risposta_normale_nessun_avviso_ne_errore(monkeypatch, caplog):
+    monkeypatch.setattr(ert.time, "sleep", lambda s: None)
+    with caplog.at_level("WARNING", logger="importer"):
+        assert len(list(ADAPTER.events(mock_client(lambda req: httpx.Response(200, json=RAW)), NOW, 60))) == 8
+        assert list(ADAPTER.events(mock_client(lambda req: httpx.Response(200, json={"data": []})), NOW, 60)) == []  # lista vuota: nessun host da giudicare
+    assert not [r for r in caplog.records if "host non riconosciuto" in r.message]  # i warning di durata di mapping.py non c'entrano
+
+
 @pytest.mark.parametrize("status", [429, 503])
 def test_limite_o_errore_del_server_e_errore_della_fonte(status):
     with pytest.raises(httpx.HTTPStatusError):

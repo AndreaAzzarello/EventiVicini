@@ -24,9 +24,11 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, time as dtime, timedelta
 from typing import ClassVar, Iterator
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -118,16 +120,28 @@ class ErtAdapter:
     regional: ClassVar[bool] = True
 
     def events(self, client: httpx.Client, now: datetime, horizon_days: int) -> Iterator[dict]:
+        raw, hosts = 0, Counter()  # record letti e permalink fuori da `base` (host cambiato: #137)
         for page in range(1, self.max_pages + 1):
             res = client.get(self.api, params={"lang": "it", "limit": self.page_size, "page": page}, headers={"Accept": "application/json"})
             res.raise_for_status()
             body = res.json()
             for item in body.get("data") or []:
+                raw += 1
+                url = str(item.get("permalink") or "")
+                if url and not url.startswith(self.base + "/"):
+                    hosts[urlsplit(url).netloc] += 1
                 yield from self._events(item, now, horizon_days)
             if page >= int((body.get("meta") or {}).get("last_page") or 1):
-                return
+                break
             time.sleep(PAUSE)
-        log.warning("%s: oltre %d pagine, mi fermo", self.name, self.max_pages)
+        else:
+            log.warning("%s: oltre %d pagine, mi fermo", self.name, self.max_pages)
+        if hosts:
+            log.warning("%s: %d eventi su %d scartati per host non riconosciuto (atteso %s): %s", self.name, sum(hosts.values()), raw,
+                        urlsplit(self.base).netloc, ", ".join(f"{h} ({n})" for h, n in hosts.most_common(5)))
+            if sum(hosts.values()) == raw:  # tutti: l'API ha cambiato host, la fonte non è «ok con 0 eventi»
+                raise httpx.HTTPError(f"tutti i {raw} eventi hanno un host non riconosciuto (atteso {urlsplit(self.base).netloc}): "
+                                      f"{', '.join(h for h, _ in hosts.most_common(3))}")
 
     def _events(self, item: dict, now: datetime, horizon_days: int) -> Iterator[dict]:
         url = str(item.get("permalink") or "")

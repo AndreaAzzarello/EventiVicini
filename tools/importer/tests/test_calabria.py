@@ -141,6 +141,18 @@ def test_si_ferma_a_due_pagine_anche_se_il_portale_ne_annuncia_di_piu(monkeypatc
     assert list(ADAPTER.events(mock_client(handler), NOW, 60)) == [] and pages == [1, 2]
 
 
+def test_risposta_normale_non_solleva_l_errore_per_host_ma_un_host_nuovo_si(monkeypatch, caplog):
+    monkeypatch.setattr(ert.time, "sleep", lambda s: None)
+    with caplog.at_level("WARNING", logger="importer"):
+        assert len(list(ADAPTER.events(mock_client(lambda req: httpx.Response(200, json=RAW)), NOW, 60))) == 12
+    assert not [r for r in caplog.records if "host non riconosciuto" in r.message]
+    altro = copy.deepcopy(RAW)
+    for i in altro["data"]:
+        i["permalink"] = i["permalink"].replace(CALABRIA_BASE, "https://www.calabria.example")
+    with pytest.raises(httpx.HTTPError, match="host non riconosciuto"):
+        list(ADAPTER.events(mock_client(lambda req: httpx.Response(200, json=altro)), NOW, 60))
+
+
 @pytest.mark.parametrize("status", [429, 503])
 def test_limite_o_errore_del_server_e_errore_della_fonte(status):
     with pytest.raises(httpx.HTTPStatusError):

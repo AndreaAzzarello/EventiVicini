@@ -193,6 +193,20 @@ def test_un_comune_grande_avvisa_anche_se_sono_poche():
     assert BIG_COMUNE == 50 and skipped_report([stat(1000, [skip("Giusto", 50)])])[1] == []  # "più di 50"
 
 
+def test_skipped_sources_reale_di_una_fonte_regionale_non_fa_scattare_l_avviso_del_comune_grande(monkeypatch):
+    monkeypatch.setattr(run, "SOURCES", {"tm": SimpleNamespace(region="Emilia-Romagna", city="Ticketmaster", regional=True)})
+    previous = {"emilia-romagna": {"comuni": [{"slug": "modena", "events": 900}]}}
+    voci = skipped_sources({"tm": {"error": "timed out"}}, previous)
+    assert voci[0]["regional"] is True and voci[0]["before"] == 900
+    assert skipped_report([stat(1000, voci)])[1] == []
+
+
+def test_fonte_regionale_saltata_non_conta_come_comune_grande():
+    """«Ieri» di una fonte regionale è il totale della regione: senza l'esclusione l'avviso scattava ogni giorno (#137)."""
+    lines, warnings = skipped_report([stat(1000, [skip("Ticketmaster", 900) | {"regional": True}])])
+    assert warnings == [] and "| Ticketmaster | x | 900 |" in "\n".join(lines)
+
+
 def test_avviso_su_una_riga_e_fonti_recuperate_nel_riepilogo():
     _, warnings = skipped_report([stat(10, [skip("Modena", 82, "a|b")])])
     assert "\n" not in warnings[0]

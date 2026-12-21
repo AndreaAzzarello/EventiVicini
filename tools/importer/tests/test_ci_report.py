@@ -176,6 +176,30 @@ def test_fonte_piccola_o_non_a_zero_passa():
     assert check_drop(*reversed(sorgenti(3)), DATA_OGGI)[0] == []
 
 
+def test_fonte_a_40_con_uno_zero_nella_finestra_avvisa_ancora():
+    """Un solo zero nei giorni precedenti (anti-bot, errore di ieri) non zittisce più l'avviso per 7 giorni."""
+    h = storico({d: {"sources": {"toscana/scandicci": 0 if i == 2 else 40}} for i, d in enumerate(GIORNI_CALO)})
+    msgs, _ = check_drop([{"region": "toscana", "events": 100, "source_events": {"scandicci": 0}}], h, DATA_OGGI)
+    assert len(msgs) == 1 and "toscana/scandicci" in msgs[0] and "40.0" in msgs[0]
+    soli_due = storico({d: {"sources": {"toscana/scandicci": 40 if i < 2 else 0}} for i, d in enumerate(GIORNI_CALO)})
+    assert check_drop([{"region": "toscana", "events": 100, "source_events": {"scandicci": 0}}], soli_due, DATA_OGGI)[0] == []
+
+
+def gruppo(zeroed, active, net="217.73.228.0/24"):
+    return [{"region": "marche", "events": 100, "zeroed_groups": [{"region": "marche", "net": net, "zeroed": zeroed, "active": active}]}]
+
+
+def test_gruppo_di_fonti_azzerate_sulla_stessa_rete_avvisa_con_i_nomi():
+    msgs, _ = check_drop(gruppo(["Camerino", "Cingoli", "Morrovalle", "Petriolo"], 6), storico({}), DATA_OGGI)
+    assert len(msgs) == 1 and "217.73.228.0/24" in msgs[0] and "4 fonti su 6" in msgs[0] and "Camerino" in msgs[0]
+    assert len(check_drop(gruppo(list("ABCDEFGHI"), 9), storico({}), DATA_OGGI)[0]) == 1  # il 21/12: 9 su 9
+
+
+def test_gruppo_sotto_il_numero_o_sotto_la_quota_non_avvisa():
+    assert check_drop(gruppo(["A", "B", "C"], 3), storico({}), DATA_OGGI)[0] == []  # meno di ZERO_GROUP_MIN
+    assert check_drop(gruppo(["A", "B", "C", "D"], 20), storico({}), DATA_OGGI)[0] == []  # 4 su 20: sotto la quota
+
+
 def test_storico_aggiornato_potato_e_idempotente():
     h, st = sorgenti(7)
     for d in range(1, DROP_HISTORY_DAYS + 2):

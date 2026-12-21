@@ -1047,6 +1047,45 @@ def source_events(collected: dict[str, dict]) -> dict[str, int]:
     return {name: int(st["events"]) for name, st in sorted(collected.items()) if not st["error"]}
 
 
+ACTIVE_DAYS = 7  # una fonte è «attiva» se ha avuto eventi negli ultimi tanti giorni
+ZERO_RECENT_DAYS = 2  # ed è «azzerata» se oggi è a zero e li aveva negli ultimi tanti giorni (non da una settimana a zero)
+
+
+def source_net(name: str, gate: NetGate | None) -> str | None:
+    """Subnet dell'host della fonte (come i cluster), None per fonti regionali o da file e senza gate. Gli host sono già risolti
+    (prefetch di `process`, stessa chiave netloc): da cache, nessuna risoluzione DNS in più."""
+    host = parkable_host(SOURCES[name])
+    return gate.net.subnet(host) if host and gate is not None else None
+
+
+def zeroed_groups(collected: dict[str, dict], health: dict | None, today: date, key_of: Callable[[str], str | None]) -> list[dict]:
+    """Per regione e rete (`key_of`: subnet dell'host, None = fuori dal conteggio) le fonti attive (eventi negli ultimi ACTIVE_DAYS
+    giorni secondo `health`) senza errore e a zero eventi oggi: [{"region", "net", "zeroed": [città], "active": n}], solo i gruppi
+    con almeno una fonte a zero. Le soglie le applica `ci_report.check_drop`. Senza `health` il risultato è vuoto. Funzione pura:
+    nessuna rete, nessun Firestore. Va chiamata dopo `collect`: `sourcehealth.update` non sposta `lastEventsAt` di una fonte a zero."""
+    out: dict[tuple[str, str], dict] = {}
+    known = (health or {}).get("sources") or {}
+    if not known:
+        return []
+    for name, st in sorted(collected.items()):
+        a = SOURCES[name]
+        if is_regional(a) or st.get("error"):
+            continue
+        try:
+            last = date.fromisoformat(known.get(name, {}).get("lastEventsAt", ""))
+        except (TypeError, ValueError):
+            continue
+        age = (today - last).days
+        if age > ACTIVE_DAYS or (net := key_of(name)) is None:  # key_of (DNS) solo per le fonti attive
+            continue
+        region = slugify(a.region)
+        g = out.setdefault((region, net), {"region": region, "net": net, "zeroed": [], "active": 0})
+        g["active"] += 1
+        if st["events"] == 0 and age <= ZERO_RECENT_DAYS:  # azzerata solo se aveva eventi da poco: la fine stagionale non fa gruppo per giorni
+            g["zeroed"].append(a.city)
+    return [g for g in out.values() if g["zeroed"]]
+
+
 def summary(stats: dict[str, dict], sources: dict) -> str:
     """Tabella eventi per comune, errori e comuni a zero; va anche nel riepilogo del job GitHub."""
     lines = ["| comune | eventi | senza coordinate | errore |", "|---|---|---|---|"]
@@ -1298,6 +1337,7 @@ def _main(argv: list[str] | None = None) -> int:
             "region": "+".join(sorted({slugify(SOURCES[n].region) for n in names})), "events": len(events), "excluded": len(excluded),
             "sources": len(names), "geocode": geocoder.requests, "deferred": len(geocoder.deferred),
             "skipped_sources": skipped_sources(collected, previous), "source_events": source_events(collected), "net": net,
+            "zeroed_groups": zeroed_groups(collected, health, now.date(), lambda n: source_net(n, gate)),
             "held_regions": [{"region": r} | v for r, v in sorted(held.items())],
             "coverage": coverage_metrics(collected, coverage_docs, state, health, now.date()),
             "retried_ok": sorted(SOURCES[n].city for n, st in collected.items() if st.get("retry") == "ok" or st.get("late") == "ok")}), encoding="utf-8")
