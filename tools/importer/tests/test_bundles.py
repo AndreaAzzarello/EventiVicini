@@ -191,15 +191,24 @@ def test_le_scale_piccole_sono_in_coda_ai_campi_e_le_righe_vecchie_restano_valid
 
 def test_info_url_e_in_coda_ai_campi_e_le_righe_vecchie_restano_valide():
     # #74: il sito dell'organizzatore serve alla scheda sovrapposta, che riceve l'evento dalla riga del bundle
-    assert bundles.FIELDS[-1] == "infoUrl" and bundles.FIELDS.index("imagePreviewUrl") == 21
-    assert bundles.compact({**ev(1), "infoUrl": "https://www.example.org/org"})[-1] == "https://www.example.org/org"
-    assert bundles.compact(ev(1))[-1] == ""  # eventi senza sito: stringa vuota
+    assert bundles.FIELDS.index("infoUrl") == 22 and bundles.FIELDS.index("imagePreviewUrl") == 21
+    assert bundles.compact({**ev(1), "infoUrl": "https://www.example.org/org"})[22] == "https://www.example.org/org"
+    assert bundles.compact(ev(1))[22] == ""  # eventi senza sito: stringa vuota
     old = bundles.compact(ev(2))[:22]  # riga scritta dopo #95 e prima di #74
     assert bundles.rows_of({"json": bundles.pack([old])})[0] == old
 
 
+def test_fonte_e_in_coda_ai_campi_e_le_righe_vecchie_restano_valide():
+    # la scheda sovrapposta mostra fonte e licenza dalla riga del bundle
+    assert bundles.FIELDS[-2:] == ["source", "sourceUrl"]
+    url = "https://www.comune.test.it/e/1"
+    assert bundles.compact({**ev(1), "source": "scraper", "sourceUrl": url})[-2:] == ["scraper", url]
+    old = bundles.compact(ev(2))[:23]  # riga scritta dopo #74 e prima della fonte
+    assert bundles.rows_of({"json": bundles.pack([old])})[0] == old
+
+
 PRIVATI = {"ownerId", "submittedBy", "email", "uid", "userId", "authorEmail", "ip", "token", "reporter", "reportedBy",
-           "shortDescription", "ticketUrl", "sourceUrl", "contentHash"}
+           "shortDescription", "ticketUrl", "contentHash"}  # sourceUrl no: è pubblico (pagina dell'evento) e serve alla fonte nel pannello
 
 
 def test_i_bundle_non_portano_campi_privati_ne_testi_lunghi():
