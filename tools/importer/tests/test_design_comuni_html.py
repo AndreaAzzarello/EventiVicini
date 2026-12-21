@@ -191,3 +191,20 @@ def test_lista_senza_link_scrive_una_riga_di_diagnosi(caplog):
         assert list(a.events(None, datetime(2026, 10, 27, tzinfo=ROME), 60)) == []
     assert any("lista senza link a eventi: dalla rete" in r.message and "Sito in manutenzione" in r.message and "0 card" in r.message
                for r in caplog.records)
+
+
+def test_pagina_anti_bot_e_un_errore_non_zero_eventi():
+    """Marche 13, 17 e 21/12: la pagina «One moment, please...» non è «ok, 0 eventi»: la fonte risulta in errore (saltata, eventi conservati)."""
+    import httpx
+
+    from fetch import Fetcher
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        return httpx.Response(200, text="<html><head><title>One moment, please...</title></head></html>")
+
+    a = DesignComuniHtmlAdapter("x", "https://x.it", "X", "MC", "Marche", None, "https://x.it/eventi/",
+                                fetcher=Fetcher(httpx.Client(transport=httpx.MockTransport(handler)), min_interval=0, backoff=0))
+    with pytest.raises(httpx.HTTPError, match="anti-bot"):
+        list(a.events(None, datetime(2026, 12, 21, tzinfo=ROME), 60))
