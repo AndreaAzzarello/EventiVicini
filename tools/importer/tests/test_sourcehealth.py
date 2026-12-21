@@ -22,7 +22,7 @@ def stat(events=0, error=None, **kw):
 def test_successo_con_eventi_registra_ok_ed_eventi():
     h = sourcehealth.load(VUOTO)
     sourcehealth.update(h, {"a": stat(3)}, D1)
-    assert h["sources"]["a"] == {"lastOkAt": "2026-11-07", "failStreak": 0, "lastEventsAt": "2026-11-07"}
+    assert h["sources"]["a"] == {"lastOkAt": "2026-11-07", "failStreak": 0, "lastEventsAt": "2026-11-07", "firstSeenAt": "2026-11-07"}
 
 
 def test_successo_senza_eventi_non_sposta_last_events_at():
@@ -137,6 +137,39 @@ def test_registro_per_regione_giorni_a_zero_contati_dalle_date_non_dalle_esecuzi
     assert region_zero_days(h, "molise", date(2026, 11, 29)) == 3
     update_regions(h, {"molise": 3}, date(2026, 11, 29))  # torna a vivere: la serie riparte
     assert region_last_events(h, "molise") == 3 and region_zero_days(h, "molise", date(2026, 11, 30)) == 1
+
+
+def test_first_seen_at_non_si_sposta_mai():
+    h = sourcehealth.load(VUOTO)
+    sourcehealth.update(h, {"a": stat(0)}, D1)
+    sourcehealth.update(h, {"a": stat(error="x", connect=True)}, D2)
+    sourcehealth.update(h, {"a": stat(3)}, D3)
+    assert h["sources"]["a"]["firstSeenAt"] == "2026-11-07"
+
+
+def _salute(**fonte):
+    return {"sources": {"a": fonte}, "outages": []}
+
+
+OGGI = date(2026, 12, 21)
+
+
+def test_idle_confini_di_lastEventsAt_e_lastOkAt():
+    ok = "2026-12-21"
+    assert sourcehealth.idle(_salute(lastOkAt=ok, lastEventsAt="2026-11-23"), OGGI) == []  # 28 giorni: non ancora
+    assert sourcehealth.idle(_salute(lastOkAt=ok, lastEventsAt="2026-11-22"), OGGI) == ["a"]  # 29 giorni
+    assert sourcehealth.idle(_salute(lastOkAt="2026-12-14", lastEventsAt="2026-11-01"), OGGI) == ["a"]  # ok 7 giorni fa: attiva
+    assert sourcehealth.idle(_salute(lastOkAt="2026-12-13", lastEventsAt="2026-11-01"), OGGI) == []  # ok 8 giorni fa: non risponde
+
+
+def test_idle_senza_eventi_usa_first_seen_at():
+    ok = "2026-12-21"
+    assert sourcehealth.idle(_salute(lastOkAt=ok, firstSeenAt="2026-11-23"), OGGI) == []  # 28 giorni
+    assert sourcehealth.idle(_salute(lastOkAt=ok, firstSeenAt="2026-11-22"), OGGI) == ["a"]  # 29 giorni
+    assert sourcehealth.idle(_salute(lastOkAt=ok), OGGI) == []  # né eventi né firstSeenAt
+    assert sourcehealth.idle(_salute(lastEventsAt="2026-01-01"), OGGI) == []  # mai riuscita
+    assert sourcehealth.idle(_salute(lastOkAt="boh", lastEventsAt="2026-01-01"), OGGI) == []
+    assert sourcehealth.idle(None, OGGI) == [] and sourcehealth.idle({}, OGGI) == []
 
 
 def test_held_conta_come_giorno_senza_successo_ma_non_parcheggia():

@@ -35,6 +35,7 @@ def update(health: dict, stats: dict[str, dict], today: date) -> None:
     (parcheggiata o in un cluster giù) non ha consegnato dati: conta come giorno senza successo."""
     for name, st in stats.items():
         h = health["sources"].setdefault(name, {})
+        h.setdefault("firstSeenAt", today.isoformat())  # non si sposta mai: base per le fonti che non hanno mai avuto eventi
         if st.get("error") is None:
             h["lastOkAt"], h["failStreak"] = today.isoformat(), 0
             h.pop("lastError", None)
@@ -45,6 +46,22 @@ def update(health: dict, stats: dict[str, dict], today: date) -> None:
             h["failStreak"] = h.get("failStreak", 0) + 1
             h["lastError"] = str(st["error"])[:120]
             h["lastKind"] = next((k for k in ("parked", "cluster", "connect", "budget", "held") if st.get(k)), "")
+
+
+def idle(health: dict | None, today: date, days: int = 28) -> list[str]:
+    """Fonti attive (ultimo successo entro 7 giorni) senza eventi da più di `days` giorni; se non ne hanno mai avuti, conta
+    `firstSeenAt`. Solo informativa: nessun effetto su avvisi o stato. Funzione pura."""
+    out = []
+    for name, h in sorted(((health or {}).get("sources") or {}).items()):
+        try:
+            if (today - date.fromisoformat(h.get("lastOkAt", ""))).days > 7:
+                continue
+            since = date.fromisoformat(h.get("lastEventsAt") or h.get("firstSeenAt") or "")
+        except (TypeError, ValueError):
+            continue
+        if (today - since).days > days:
+            out.append(name)
+    return out
 
 
 def update_regions(health: dict, totals: dict[str, int], today: date) -> None:

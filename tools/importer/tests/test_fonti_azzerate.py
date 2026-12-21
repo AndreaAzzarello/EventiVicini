@@ -85,6 +85,25 @@ def test_senza_health_non_chiama_key_of(monkeypatch):
     assert run.zeroed_groups({"a": {"events": 0, "error": None}}, {"sources": {"a": {"lastEventsAt": "2026-01-01"}}}, OGGI, boom) == []
 
 
+def test_idle_sources_percorso_reale_update_e_filtri(monkeypatch):
+    """sourcehealth.update + idle + run.idle_sources veri (solo SOURCES sostituito): firstSeenAt nato 29 giorni fa, filtro su
+    `collected`, fonte regionale esclusa, fonte viva e fonte non di questo import fuori."""
+    import sourcehealth
+
+    fonti = {"muta": SimpleNamespace(city="Muta", region="Marche"), "viva": SimpleNamespace(city="Viva", region="Marche"),
+             "altra": SimpleNamespace(city="Altra", region="Umbria"),
+             "tm": SimpleNamespace(city="TM", region="Marche", regional=True)}
+    monkeypatch.setattr(run, "SOURCES", fonti)
+    health = {"sources": {}, "outages": []}
+    prima = {n: {"events": 0, "error": None} for n in fonti} | {"viva": {"events": 2, "error": None}}
+    sourcehealth.update(health, prima, date(2026, 11, 22))  # firstSeenAt = 29 giorni prima di OGGI
+    sourcehealth.update(health, {n: {"events": 0, "error": None} for n in fonti} | {"viva": {"events": 2, "error": None}}, OGGI)
+    collected = {n: {"events": 0, "error": None} for n in ("muta", "viva", "tm")}  # «altra» è di un altro import
+    assert run.idle_sources(collected, health, OGGI) == [
+        {"region": "marche", "city": "Muta", "name": "muta", "lastEventsAt": ""}]
+    assert run.idle_sources(collected, None, OGGI) == []
+
+
 def test_fonte_regionale_resta_fuori(monkeypatch):
     monkeypatch.setattr(run, "SOURCES", {"r": SimpleNamespace(city="R", region="Marche")})
     monkeypatch.setattr(run, "is_regional", lambda a: True)

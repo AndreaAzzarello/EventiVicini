@@ -314,6 +314,20 @@ def coverage_report(stats: list[dict]) -> list[str]:
     return lines
 
 
+def idle_report(stats: list[dict]) -> list[str]:
+    """Righe del riepilogo con le fonti attive senza eventi da 4 settimane (stats[i]["idle_sources"], vedi run.idle_sources).
+    Solo informativa: nessun avviso, nessun effetto su check_drop. Vuoto se non ce ne sono."""
+    rows = sorted((x for s in stats for x in s.get("idle_sources") or []), key=lambda x: (x["region"], x["city"]))
+    if not rows:
+        return []
+    lines = ["", "### Fonti attive senza eventi da 4 settimane", "",
+             "Rispondono ma non pubblicano eventi. Per declassarle: `python activate.py --declassa <nome>[,<nome>]`; "
+             "il ricontrollo settimanale le riattiva quando tornano eventi.", "",
+             "| comune | regione | nome | ultimo evento |", "|---|---|---|---|"]
+    lines += [f"| {x['city']} | {x['region']} | {x['name']} | {x.get('lastEventsAt') or 'mai'} |" for x in rows]
+    return lines
+
+
 def summary(stats: list[dict], cleanup: dict | None) -> str:
     cleanup = cleanup or {}
     head = ["| regione | comuni | eventi | letture | confronto | scritture | invariati | nascosti | geocoding | rimandati |",
@@ -332,6 +346,7 @@ def summary(stats: list[dict], cleanup: dict | None) -> str:
     if cleanup:
         lines += ["", f"Pulizia: {cleanup.get('deleted', 0)} documenti eliminati su {cleanup.get('due', 0)} da eliminare."]
     lines += coverage_report(stats)
+    lines += idle_report(stats)
     lines += skipped_report(stats)[0]
     return "\n".join(lines)
 
