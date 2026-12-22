@@ -300,7 +300,7 @@ describe('eventSource', () => {
 	});
 
 	it('senza licenza nota nel registro il dettaglio non ne scrive una', () => {
-		// Modena: attiva ma con licenza «non-chiara»; host sconosciuto e host finto che contiene un host in tabella
+		// Modena: licenza «non-chiara», non è in tabella; host sconosciuto e host finto che contiene un host in tabella
 		expect(eventSource({ source: 'scraper', sourceUrl: 'https://www.comune.modena.it/eventi/x' }).license).toBeUndefined();
 		expect(eventSource({ source: 'scraper', sourceUrl: 'https://example.org/e/1' }).license).toBeUndefined();
 		expect(eventSource({ source: 'scraper', sourceUrl: 'https://comune.alberobello.ba.it.evil.example/e/1' }).license).toBeUndefined();

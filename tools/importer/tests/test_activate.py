@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from datetime import date  # noqa: E402
 
-from activate import check, declassa, judge, note_with_reason, select, summary_md  # noqa: E402
+from activate import check, declassa, judge, note_with_reason, select, sospendi, summary_md  # noqa: E402
 from registry import COLUMNS  # noqa: E402
 
 NOW = 1_800_000_000_000
@@ -169,6 +169,37 @@ def test_main_declassa_non_si_combina_e_non_tocca_la_rete(monkeypatch, capsys):
     fresche()
     assert activate.main(["--declassa", "lecco"]) == 0 and len(scritte) == 1 and scritte[0][0]["stato"] == "da_verificare"
     assert "build_source_licenses.py" in capsys.readouterr().out
+
+
+def test_sospendi_scrive_il_motivo_e_il_ricontrollo_non_la_riprende():
+    rows = [row(comune="Lecco", stato="attivo", licenza="non-chiara"), row(comune="Como", stato="attivo")]
+    como = dict(rows[1])
+    assert [r["comune"] for r in sospendi(rows, ["lecco"], "clausola non commerciale", OGGI)] == ["Lecco"]
+    assert rows[0]["stato"] == "da_verificare" and rows[0]["licenza"] == "non-chiara" and rows[1] == como
+    assert rows[0]["note"].startswith("attivazione: clausola non commerciale (sospesa 2026-12-21) | licenza[attivare]")
+    assert select(rows, None, "nessun evento futuro valido") == []
+
+
+@pytest.mark.parametrize("names, motivo", [(["lecco", "zzz"], "m"), (["lecco"], " "), (["lecco"], "a | b")])
+def test_sospendi_rifiuta_senza_scrivere(names, motivo):
+    rows = [row(comune="Lecco", stato="attivo")]
+    prima = [dict(r) for r in rows]
+    with pytest.raises(ValueError):
+        sospendi(rows, names, motivo, OGGI)
+    assert rows == prima
+
+
+def test_main_sospendi(monkeypatch):
+    import activate
+
+    rows = [row(comune="Lecco", stato="attivo")]
+    scritte = []
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "write_rows", lambda r: scritte.append(r))
+    for argv in (["--sospendi", "lecco"], ["--motivo", "m", "--tutte"], ["--sospendi", "lecco", "--motivo", "m", "--tutte"]):
+        with pytest.raises(SystemExit):
+            activate.main(argv)
+    assert activate.main(["--sospendi", "lecco", "--motivo", "m", "--dry-run"]) == 0 and scritte == []
 
 
 def test_check_vale_anche_dopo_un_primo_passaggio_con_il_motivo_nelle_note():

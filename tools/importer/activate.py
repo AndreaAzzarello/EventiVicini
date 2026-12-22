@@ -8,11 +8,12 @@
      (se la fonte non dà le coordinate vale il centro del comune, geocodificato una volta e tenuto in cache).
 
 Tutte le altre restano "da_verificare" con il motivo in `note` ("attivazione: …"). Le righe "manuale", "escluso"
-e quelle già "attivo" non si toccano; fa eccezione solo --declassa, esplicito, che riporta "attivo" a "da_verificare".
+e quelle già "attivo" non si toccano; fanno eccezione solo --declassa e --sospendi, espliciti, che riportano "attivo" a "da_verificare".
 
 Uso:  python activate.py --regione lombardia [--dry-run] [--workers 8]
       python activate.py --tutte --only-reason "nessun evento futuro valido"   # ricontrollo settimanale
       python activate.py --declassa nome[,nome] [--dry-run]   # fonti attive senza eventi da 4 settimane (riepilogo dell'import)
+      python activate.py --sospendi nome[,nome] --motivo "..." [--dry-run]   # licenza o richiesta del titolare
 """
 
 from __future__ import annotations
@@ -124,6 +125,30 @@ def note_with_reason(row: dict, reason: str | None) -> str:
     return note if reason is None else f"attivazione: {reason} | {note}".rstrip(" |")
 
 
+def _attiva(rows: list[dict], name: str) -> tuple[dict | None, str]:
+    """La riga attivo del comune `name` (slug), oppure None con il motivo del rifiuto."""
+    hits = [r for r in rows if r["stato"] == "attivo" and slugify(r["comune"]) == name]
+    if not hits:
+        return None, f"{name}: sconosciuto o non attivo"
+    if len(hits) > 1:
+        return None, f"{name}: ambiguo, regioni {', '.join(sorted({r['regione'] for r in hits}))}"
+    return hits[0], ""
+
+
+def sospendi(rows: list[dict], names: list[str], motivo: str, today: date) -> list[dict]:
+    """Porta da attivo a da_verificare, con un motivo scritto a mano (licenza, richiesta del titolare): il ricontrollo
+    settimanale non le riprende. La colonna `licenza` non cambia. Tutto o niente, come declassa."""
+    if not motivo.strip() or "|" in motivo:
+        raise ValueError("serve un motivo, senza «|»")
+    found = [_attiva(rows, n) for n in names]
+    if refused := [why for r, why in found if r is None]:
+        raise ValueError("; ".join(refused))
+    for r, _ in found:
+        r["stato"] = "da_verificare"
+        r["note"] = note_with_reason(r, f"{motivo.strip()} (sospesa {today.isoformat()})")
+    return [r for r, _ in found]
+
+
 def declassa(rows: list[dict], names: list[str], today: date) -> list[dict]:
     """Porta da attivo a da_verificare le righe dei nomi indicati (slug del comune), con la nota che `select(..., "nessun evento
     futuro valido")` riconosce: il ricontrollo settimanale le riattiva se tornano eventi. Tutto o niente: se un nome è sconosciuto,
@@ -132,15 +157,13 @@ def declassa(rows: list[dict], names: list[str], today: date) -> list[dict]:
     found: list[dict] = []
     refused: list[str] = []
     for name in names:
-        hits = [r for r in rows if r["stato"] == "attivo" and slugify(r["comune"]) == name]
-        if not hits:
-            refused.append(f"{name}: sconosciuto o non attivo")
-        elif len({r["regione"] for r in hits}) > 1 or len(hits) > 1:
-            refused.append(f"{name}: ambiguo, regioni {', '.join(sorted({r['regione'] for r in hits}))}")
-        elif (why := check(hits[0])) is not None:
+        hit, why = _attiva(rows, name)
+        if hit is None:
+            refused.append(why)
+        elif (why := check(hit)) is not None:
             refused.append(f"{name}: non tornerebbe attiva al ricontrollo ({why})")
         else:
-            found.append(hits[0])
+            found.append(hit)
     if refused:
         raise ValueError("; ".join(refused))
     for r in found:
@@ -157,18 +180,24 @@ def main(argv: list[str] | None = None) -> int:
                    help='solo le righe respinte con questo motivo di dry-run, per esempio "nessun evento futuro valido"')
     p.add_argument("--declassa", default="",
                    help="nome[,nome]: porta le righe attivo indicate a da_verificare (solo registro, nessuna richiesta di rete)")
+    p.add_argument("--sospendi", default="", help="nome[,nome]: come --declassa, ma con --motivo e senza ricontrollo automatico")
+    p.add_argument("--motivo", default="", help="motivo della sospensione, scritto nelle note")
     p.add_argument("--dry-run", action="store_true", help="stampa l'esito senza scrivere i CSV")
     p.add_argument("--workers", type=int, default=8, help="comuni in parallelo (1 richiesta/s per host)")
     args = p.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     logsafe.setup(logging.WARNING)
 
-    if args.declassa:
-        if args.regione or args.tutte or args.only_reason:
-            p.error("--declassa non si combina con --regione, --tutte e --only-reason")
+    if args.motivo and not args.sospendi:
+        p.error("--motivo vale solo con --sospendi")
+    if args.declassa or args.sospendi:
+        if args.regione or args.tutte or args.only_reason or (args.declassa and args.sospendi):
+            p.error("--declassa e --sospendi non si combinano tra loro né con --regione, --tutte e --only-reason")
         rows = read_rows()
+        names = [n.strip() for n in (args.declassa or args.sospendi).split(",") if n.strip()]
         try:
-            done = declassa(rows, [n.strip() for n in args.declassa.split(",") if n.strip()], date.today())
+            done = (sospendi(rows, names, args.motivo, date.today()) if args.sospendi
+                    else declassa(rows, names, date.today()))
         except ValueError as e:
             p.error(f"nessuna riga modificata. {e}")
         for r in done:

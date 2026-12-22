@@ -7,11 +7,12 @@ import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from adapters import SOURCES  # noqa: E402
+from adapters import SOURCES, load_sources  # noqa: E402
 from geo import enrich, geohash, place_from_nominatim, slugify  # noqa: E402
 from geocode import Geocoder  # noqa: E402
 from mapping import ROME  # noqa: E402
 from migrate import plan  # noqa: E402
+from registry import COLUMNS  # noqa: E402
 from run import collect  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures" / "plone_events.json"
@@ -108,7 +109,10 @@ def test_reverse_in_cache(tmp_path):
     assert "rev2:44.573,10.847" in json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))
 
 
-def test_collect_aggiunge_geohash_e_localita(tmp_path):
+def test_collect_aggiunge_geohash_e_localita(tmp_path, monkeypatch):
+    riga = {c: "" for c in COLUMNS} | {"regione": "Emilia-Romagna", "provincia": "MO", "comune": "Modena",
+                                        "sito": "https://www.comune.modena.it", "cms": "plone", "stato": "attivo"}
+    monkeypatch.setitem(SOURCES, "modena", load_sources([riga])["modena"])  # non dipende da quali fonti sono attive
     counter: dict = {}
     client = fake_client(counter)
     events = collect(client, Geocoder(client, tmp_path / "c.json"), ["modena"], NOW, 60)
