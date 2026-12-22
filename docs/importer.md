@@ -252,7 +252,9 @@ python detect_cms.py --regione lombardia --regione veneto   # solo queste region
 
 Usa la cache HTTP (`.httpcache`, risposte 304) e, a fine giro, riprova una volta i siti `irraggiungibili`.
 
-Solo fonti con licenza che consente il riuso (CC0, CC-BY, CC-BY-SA, IODL). Mai testate giornalistiche o siti commerciali.
+Fonti del registro: solo licenza dei contenuti CC0 o CC-BY, senza NC, ND, SA né clausole che limitano il riuso (anche «senza fini di lucro»). Le fonti con API propria seguono i termini della loro sezione. Mai testate giornalistiche o siti commerciali.
+
+**In attesa di decisione (#163):** 68 fonti attive dichiarano CC BY 4.0 e nelle stesse note legali hanno una clausola non commerciale. Restano attive. Modena, Mirandola, Formigine e Sassuolo sono state sospese (#127) perché le note legali non dichiarano alcuna licenza CC sui contenuti e limitano il riuso ai fini non di lucro; Modena e Mirandola hanno anche una frase di riuso ex art. 7 D.Lgs. 33/2013, in contrasto e senza licenza. Il conteggio viene dalla cache locale del 22/12/2026: 216 fonti attive controllate su 1275.
 
 ### Comuni per la ricerca: `build_comuni.py`
 Genera `web/src/lib/data/comuni.json` (tutti i comuni: nome, nome nell'altra lingua, sigla, centro, popolazione, slug degli omonimi con la sigla). Elenco e nomi bilingui da ISTAT (CC BY 4.0); coordinate e popolazione da Wikidata (CC0, una query SPARQL), uniti per codice ISTAT e, dove i codici non coincidono (Sardegna dopo la riforma), per nome. `python build_comuni.py` usa la cache in `.httpcache/`, `--refresh` riscarica. Il test (`tests/test_build_comuni.py`) verifica il numero di comuni, gli slug unici e che ogni centro cada nel riquadro della sua provincia (per la Sardegna, in quello dell'isola). Il sito carica il file solo al primo uso della barra di ricerca.
@@ -305,7 +307,7 @@ Molti comuni sono respinti con "nessun evento futuro valido" solo perché in que
 
 ### Attivare una fonte a mano
 
-1. Verifica a mano la pagina eventi, le note legali (licenza, obbligo di citare la fonte, uso non commerciale se previsto) e il `robots.txt`.
+1. Verifica a mano la pagina eventi, le note legali e il `robots.txt`: licenza CC0 o CC-BY sui contenuti e nessuna clausola non commerciale, altrimenti la fonte non si attiva, nemmeno a mano.
 2. Controlla che il CMS sia `plone`, `wordpress-dci` o `design_comuni_html`. L'importer legge solo i CMS con un adapter: una riga con un altro CMS viene saltata con un avviso.
 3. Nel CSV imposta `stato` a `attivo` e compila le note con la verifica fatta.
 4. Prova con `python run.py --dry-run --source <slug>`. Lo slug è il nome del comune in minuscolo con trattini (es. `modena`).
