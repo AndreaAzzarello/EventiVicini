@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import {
   collection, deleteDoc, doc, getDoc, getDocs, increment, query, serverTimestamp, setDoc,
@@ -497,11 +497,13 @@ describe('reports (segnalazioni DSA)', () => {
     eventId: 'e1', reason: 'misleading', text: 'La data indicata non corrisponde a quella del Comune.',
     email: '', status: 'open', createdAt: serverTimestamp(), ...over,
   });
-  const sendAs = (fs, data, id = 'r1') => setDoc(doc(fs, 'reports', id), data);
+  // Id ammessi: AAAAMMGG_0…199 del giorno UTC.
+  const slot = (n) => `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}_${n}`;
+  const sendAs = (fs, data, id = slot(0)) => setDoc(doc(fs, 'reports', id), data);
 
   it('chiunque segnala, anche senza account', async () => {
     await assertSucceeds(sendAs(db(), report()));
-    await assertSucceeds(sendAs(db('alice'), report({ email: 'persona@example.org', reason: 'other' }), 'r2'));
+    await assertSucceeds(sendAs(db('alice'), report({ email: 'persona@example.org', reason: 'other' }), slot(1)));
   });
   it('solo per un evento che esiste', () => assertFails(sendAs(db(), report({ eventId: 'inesistente' }))));
   it('id evento non valido', () => assertFails(sendAs(db(), report({ eventId: '../users/alice' }))));
@@ -523,13 +525,13 @@ describe('reports (segnalazioni DSA)', () => {
   });
   it('nessuna lettura per anonimi e utenti, nemmeno la propria', async () => {
     await assertSucceeds(sendAs(db('alice'), report()));
-    await assertFails(getDoc(doc(db('alice'), 'reports', 'r1')));
+    await assertFails(getDoc(doc(db('alice'), 'reports', slot(0))));
     await assertFails(getDocs(collection(db(), 'reports')));
   });
   it('nessuna modifica né cancellazione da chi segnala', async () => {
     await assertSucceeds(sendAs(db('alice'), report()));
-    await assertFails(updateDoc(doc(db('alice'), 'reports', 'r1'), { text: 'Cambio idea, tutto a posto.' }));
-    await assertFails(deleteDoc(doc(db('alice'), 'reports', 'r1')));
+    await assertFails(updateDoc(doc(db('alice'), 'reports', slot(0)), { text: 'Cambio idea, tutto a posto.' }));
+    await assertFails(deleteDoc(doc(db('alice'), 'reports', slot(0))));
   });
 
   describe('moderazione', () => {
@@ -549,6 +551,11 @@ describe('reports (segnalazioni DSA)', () => {
     });
     it("l'admin non altera il contenuto della segnalazione", () =>
       assertFails(decide({ status: 'dismissed', decision: 'Non fondata', text: 'Testo riscritto dopo.' })));
+    it("l'admin che invia dal modulo su un posto occupato non sovrascrive la segnalazione", async () => {
+      await seed((fs) => setDoc(doc(fs, 'reports', slot(7)), { ...report(), createdAt: new Date() }));
+      await assertFails(sendAs(db('adm', ADMIN), report({ text: 'Un testo diverso che non deve sostituire.' }), slot(7)));
+      await seed(async (fs) => expect((await getDoc(doc(fs, 'reports', slot(7)))).data().text).toBe(report().text));
+    });
     it("l'admin cancella solo le segnalazioni chiuse", async () => {
       await assertFails(deleteDoc(doc(db('adm', ADMIN), 'reports', 'r1')));
       await assertSucceeds(decide({ status: 'dismissed', decision: 'Segnalazione non fondata.' }));

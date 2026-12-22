@@ -10,6 +10,11 @@ Il DSA (art. 16) chiede un meccanismo di segnalazione accessibile a chiunque, e 
 - Solo l'admin legge e decide (`removed` o `dismissed`, una volta, con motivazione 3-500). Le chiuse si cancellano dopo 180 giorni (`cleanup.py`).
 - Difese del modulo: campo esca e una segnalazione per evento per dispositivo (`ev:reported`). Non sono una barriera contro abusi intenzionali.
 
+## Aggiornamento 2026-12-22 (#133): tetto di 200 al giorno
+- L'id del documento è `AAAAMMGG_n` (giorno UTC, `n` da 0 a 199): un id usato è un `update`, negato a chi non è admin. Nessun contatore né dato nuovo.
+- Accettato: chi abusa può riempire i posti e chiudere il modulo fino a mezzanotte UTC; resta l'email di contatto, indicata nel messaggio d'errore.
+- Scartati: tetto per evento (si aggira cambiando evento e permette di bloccare le segnalazioni su uno), contatore dedicato.
+
 ## Dipendenza
 La protezione completa dalle scritture abusive richiede App Check (A2 in `docs/sicurezza-prossimi-passi.md`).
 

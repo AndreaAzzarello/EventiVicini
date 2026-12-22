@@ -328,8 +328,7 @@ service cloud.firestore {
     // ---- Segnalazioni di contenuti (DSA, art. 16) -----------------------
     // Aperte a chiunque, anche senza account: solo creazione, solo per eventi che esistono, nessuna lettura pubblica.
     // Il campo `text` è la spiegazione motivata richiesta dall'art. 16 (10-1.000 caratteri); `email` è facoltativa.
-    // Contro le scritture abusive, per ora, solo la validazione e i limiti del modulo: la protezione completa è App Check
-    // (docs/sicurezza-prossimi-passi.md, A2).
+    // Contro le scritture abusive: validazione, App Check (in console) e il tetto di 200 al giorno sull'id (vedi sotto).
     function validEmailOpt(v) {
       return v is string && v.size() <= 254 && (v == '' || v.matches('[^@\\s]+@[^@\\s]+\\.[^@\\s]+'));
     }
@@ -337,7 +336,10 @@ service cloud.firestore {
     match /reports/{rid} {
       allow read: if isAdmin();
 
-      allow create: if request.resource.data.keys().hasAll(['eventId', 'reason', 'text', 'email', 'status', 'createdAt'])
+      // Tetto globale senza contatori: l'id è AAAAMMGG_0…199 (giorno UTC) e un id già usato è un update, negato a chi non
+      // è admin. Al massimo 200 al giorno. Prima condizione: un id fuori formato si scarta senza pagare exists().
+      allow create: if rid.matches(string(dayNum(request.time)) + '_([0-9]|[1-9][0-9]|1[0-9][0-9])')
+        && request.resource.data.keys().hasAll(['eventId', 'reason', 'text', 'email', 'status', 'createdAt'])
         && request.resource.data.keys().hasOnly(['eventId', 'reason', 'text', 'email', 'status', 'createdAt'])
         && request.resource.data.eventId is string
         && request.resource.data.eventId.matches('[A-Za-z0-9_]{1,64}')

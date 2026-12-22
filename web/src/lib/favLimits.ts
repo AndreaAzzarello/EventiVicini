@@ -6,7 +6,7 @@ export const MAX_DAILY_CHANGES = 100;
 /** Contatori del profilo: quanti preferiti, quante modifiche nel giorno di `at` (ms). */
 export type FavCounters = { count: number; changes: number; at: number | null };
 
-const dayNum = (ms: number) => {
+export const dayNum = (ms: number) => {
 	const d = new Date(ms);
 	return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
 };

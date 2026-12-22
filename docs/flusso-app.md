@@ -237,7 +237,7 @@ sequenceDiagram
 
 ## Segnalazioni (DSA)
 
-1. **Invio** (`ReportDialog.svelte`, `sendReport` in `web/src/lib/reports.ts`): chiunque, anche senza account, crea `reports/{id}` con `eventId`, `reason`, `text`, `email` facoltativa e `status: "open"`. Lo stesso dispositivo non segnala due volte lo stesso evento (`ev:reported` in `localStorage`: un freno leggero, non una difesa).
+1. **Invio** (`ReportDialog.svelte`, `sendReport` in `web/src/lib/reports.ts`): chiunque, anche senza account, crea `reports/{AAAAMMGG_n}` (al massimo 200 al giorno: su uno slot occupato il client ne prova un altro, poi invita a scrivere via email) con `eventId`, `reason`, `text`, `email` facoltativa e `status: "open"`. Lo stesso dispositivo non segnala due volte lo stesso evento (`ev:reported` in `localStorage`: un freno leggero, non una difesa).
 2. **Decisione** (`/admin/segnalazioni`, `decideReport` in `admin.ts`): l'admin decide una sola volta, sempre con una motivazione (`decision`). Con `removed` l'evento si cancella nello stesso batch, con `dismissed` resta. Decisione: [ADR 0002](adr/0002-segnalazioni-create-only.md).
 3. **Pulizia**: le segnalazioni chiuse si cancellano 180 giorni dopo `decidedAt` (`cleanup.py`).
 

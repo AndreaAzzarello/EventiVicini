@@ -1,6 +1,6 @@
 // Audit di sicurezza run-2 (#14), solo sull'emulatore. Non cambia le regole: documenta con prove eseguibili
 // - esito 2: la lettura diretta con la chiave web pubblica resta chiusa anche per elenchi e query di gruppo;
-// - esito 3: che cosa le regole ammettono oggi sulle scritture abusive. I casi «residuo aperto» passano finché non si
+// - esito 3: che cosa le regole ammettono oggi sulle scritture abusive. I casi «residuo accettato» passano finché non si
 //   aggiunge un limite; quando succederà vanno aggiornati insieme alla regola, non cancellati.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it, expect } from 'vitest';
@@ -92,21 +92,27 @@ describe('esito 2: lettura diretta con la chiave web pubblica (elenchi e query)'
   });
 });
 
-describe('esito 3, residuo aperto: scritture ripetibili senza un tetto complessivo', () => {
-  // Sono caratterizzazioni: documentano ciò che le regole ammettono oggi, non un obiettivo. Falliranno, e andranno
-  // riscritti, quando si aggiungerà un limite di frequenza (issue separata). Ogni esito è per utente o per cella di dato,
-  // non complessivo: gli account con link email sono gratuiti.
+describe('esito 3: tetto alle segnalazioni e residuo accettato su proposte e profilo', () => {
+  // I casi «residuo accettato» (#133) documentano ciò che le regole ammettono su proposte e profilo: richiedono un
+  // account, che si può disabilitare. Se si aggiunge un limite vanno riscritti insieme alla regola.
 
-  it('residuo aperto: 20 segnalazioni anonime di fila sullo stesso evento sono tutte accettate', async () => {
-    for (let i = 0; i < 20; i++) {
-      await assertSucceeds(setDoc(doc(db(), 'reports', `anon${i}`), {
-        eventId: 'e1', reason: 'misleading', text: 'La data indicata non corrisponde a quella del Comune.',
-        email: '', status: 'open', createdAt: serverTimestamp(),
-      }));
-    }
+  it('segnalazioni anonime: al massimo 200 al giorno, gli id possibili sono AAAAMMGG_0…199 di oggi (#133)', async () => {
+    const day = (offset = 0) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10).replaceAll('-', '');
+    const send = (id) => setDoc(doc(db(), 'reports', id), {
+      eventId: 'e1', reason: 'misleading', text: 'La data indicata non corrisponde a quella del Comune.',
+      email: '', status: 'open', createdAt: serverTimestamp(),
+    });
+    await assertSucceeds(send(`${day()}_0`));
+    await assertSucceeds(send(`${day()}_199`));
+    await assertFails(send(`${day()}_199`)); // posto già usato
+    await assertFails(send(`${day()}_200`));
+    await assertFails(send(`${day()}_007`));
+    await assertFails(send(`${day(-1)}_1`));
+    await assertFails(send(`${day(1)}_1`));
+    await assertFails(send('anon0'));
   });
 
-  it('residuo aperto: 10 cicli proposta e ritiro sono accettati; il tetto di 5 pending regge, il ritmo no', async () => {
+  it('residuo accettato: 10 cicli proposta e ritiro sono accettati; il tetto di 5 pending regge, il ritmo no', async () => {
     for (let i = 0; i < 10; i++) {
       await assertSucceeds(submit(db('alice'), 'alice', `c${i}`));
       await assertSucceeds(withdraw(db('alice'), 'alice', `c${i}`));
@@ -123,7 +129,7 @@ describe('esito 3, residuo aperto: scritture ripetibili senza un tetto complessi
     await assertFails(submit(db('alice'), 'alice', 'p5'));
   });
 
-  it('residuo aperto: 50 modifiche del profilo di fila sono accettate', async () => {
+  it('residuo accettato: 50 modifiche del profilo di fila sono accettate', async () => {
     for (let i = 0; i < 50; i++) await assertSucceeds(updateDoc(doc(db('alice'), 'users', 'alice'), { name: `nome${i}` }));
   });
 });
