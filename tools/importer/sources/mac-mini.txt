@@ -21,7 +21,6 @@ grosseto
 jesolo
 lissone
 mercato-saraceno
-modena
 montiano
 napoli
 orbetello

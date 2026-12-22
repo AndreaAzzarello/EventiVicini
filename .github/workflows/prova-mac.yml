@@ -26,7 +26,6 @@ jobs:
             https://www.comune.jesolo.ve.it/vivere-il-comune/eventi/ \
             https://comune.rieti.it/vivere-il-comune/eventi/ \
             https://www.comune.catania.it/vivere-il-comune/eventi/ \
-            https://www.comune.modena.it/vivere-modena/eventi \
             https://comune.fondi.lt.it/vivere-il-comune/eventi/ ; do
             echo "$(curl -sS -m 15 -L -o /dev/null -A "$UA" -w '%{http_code} %{time_total}s' "$u" 2>&1 | tail -1) $u"
             sleep 1

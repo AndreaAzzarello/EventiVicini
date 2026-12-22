@@ -252,14 +252,16 @@ python detect_cms.py --regione lombardia --regione veneto   # solo queste region
 
 Usa la cache HTTP (`.httpcache`, risposte 304) e, a fine giro, riprova una volta i siti `irraggiungibili`.
 
-Solo fonti con licenza che consente il riuso (CC0, CC-BY, CC-BY-SA, IODL). Mai testate giornalistiche o siti commerciali.
+Fonti del registro: solo licenza dei contenuti CC0 o CC-BY, senza NC, ND, SA né clausole che limitano il riuso (anche «senza fini di lucro»). Le fonti con API propria seguono i termini della loro sezione. Mai testate giornalistiche o siti commerciali.
+
+**In attesa di decisione (#163):** 68 fonti attive dichiarano CC BY 4.0 e nelle stesse note legali hanno una clausola non commerciale. Restano attive. Modena, Mirandola, Formigine e Sassuolo sono state sospese (#127) perché le note legali non dichiarano alcuna licenza CC sui contenuti e limitano il riuso ai fini non di lucro; Modena e Mirandola hanno anche una frase di riuso ex art. 7 D.Lgs. 33/2013, in contrasto e senza licenza. Il conteggio viene dalla cache locale del 22/12/2026: 216 fonti attive controllate su 1275.
 
 ### Comuni per la ricerca: `build_comuni.py`
 Genera `web/src/lib/data/comuni.json` (tutti i comuni: nome, nome nell'altra lingua, sigla, centro, popolazione, slug degli omonimi con la sigla). Elenco e nomi bilingui da ISTAT (CC BY 4.0); coordinate e popolazione da Wikidata (CC0, una query SPARQL), uniti per codice ISTAT e, dove i codici non coincidono (Sardegna dopo la riforma), per nome. `python build_comuni.py` usa la cache in `.httpcache/`, `--refresh` riscarica. Il test (`tests/test_build_comuni.py`) verifica il numero di comuni, gli slug unici e che ogni centro cada nel riquadro della sua provincia (per la Sardegna, in quello dell'isola). Il sito carica il file solo al primo uso della barra di ricerca.
 
 ### Licenze: `licenses.py`
 
-`python licenses.py` verifica la licenza dei contenuti dei siti candidati (più Modena, Formigine, Sassuolo e Mirandola). Cerca le pagine di note legali e privacy, estrae la frase sulla licenza e scrive `reports/licenze_er.md`. Legge il `robots.txt` con `protego`, con 1 richiesta al secondo per sito. Aggiorna le colonne `licenza` e `note` dei CSV, mai `stato`; `--no-csv` non tocca i CSV. `--regione` limita a una regione. La nota comincia con `licenza[attivare|da|escludere]` (la raccomandazione) e, se il sito contiene "esclusiva proprietà" o "tutti i diritti riservati", con `conflitto`: `activate.py` legge questi marcatori. Le etichette `CC-BY-NC` e `CC-BY-ND` sono distinte. Le licenze "non chiara" o "non trovata" vanno lette a mano. Per tutti i comuni con un CMS: `python licenses.py --cms design_comuni_html --out reports/licenze_design_comuni.md` (non solo i candidati).
+`python licenses.py` verifica la licenza dei contenuti dei siti candidati (più Modena, Formigine, Sassuolo e Mirandola). Cerca le pagine di note legali e privacy, estrae la frase sulla licenza e scrive `reports/licenze_er.md`. Legge il `robots.txt` con `protego`, con 1 richiesta al secondo per sito. Aggiorna le colonne `licenza` e `note` dei CSV, mai `stato`; non riscrive le righe `attivo` e `manuale`; `--no-csv` non tocca i CSV. `--regione` limita a una regione. La nota comincia con `licenza[attivare|da|escludere]` (la raccomandazione) e, se il sito contiene "esclusiva proprietà", "tutti i diritti riservati" o un riuso limitato ai fini non di lucro (solo in italiano), con `conflitto`: `activate.py` legge questi marcatori. Le etichette `CC-BY-NC` e `CC-BY-ND` sono distinte. Le licenze "non chiara" o "non trovata" vanno lette a mano. Per tutti i comuni con un CMS: `python licenses.py --cms design_comuni_html --out reports/licenze_design_comuni.md` (non solo i candidati).
 
 ### Licenza nel dettaglio: `build_source_licenses.py`
 
@@ -286,6 +288,8 @@ python activate.py --regione lombardia
 
 **Declassamento esplicito** (`--declassa nome[,nome]`, nome = comune in minuscolo con trattini): porta le righe `attivo` indicate a `da_verificare` con la nota `attivazione: dry-run: nessun evento futuro valido (declassata AAAA-MM-GG) | …`, che il ricontrollo settimanale riconosce e riattiva quando tornano eventi. Solo registro: nessuna richiesta di rete; non si combina con `--regione`, `--tutte`, `--only-reason`; `--dry-run` stampa senza scrivere. **Tutto o niente**: se un nome è sconosciuto, non attivo, ambiguo (stesso comune in più regioni) o la riga non passa `check` (per esempio attivata a mano, senza `licenza[attivare]`: non tornerebbe attiva da sola) l'errore elenca tutti i rifiutati con il motivo e non scrive nulla. Dopo il declassamento: `python build_source_licenses.py` (parità tabella-CSV).
 
+**Sospensione** (`--sospendi nome[,nome] --motivo "..."`): per licenza o richiesta del titolare. Porta le righe `attivo` a `da_verificare` con la nota `attivazione: <motivo> (sospesa AAAA-MM-GG) | …`; il ricontrollo settimanale non le riprende e la colonna `licenza` non cambia. Stesse regole di `--declassa` (tutto o niente, `--dry-run`, nessuna rete); il motivo è obbligatorio e senza `|`. Dopo: `python build_source_licenses.py`.
+
 ### Ricontrollo settimanale: `recheck-sources.yml`
 
 Molti comuni sono respinti con "nessun evento futuro valido" solo perché in quel momento non avevano eventi (fuori stagione). Ogni **domenica alle 22:00 UTC** (23:00 in Italia con l'ora solare, 00:00 del lunedì con l'ora legale) il workflow riesegue `activate.py --tutte --only-reason "nessun evento futuro valido"`: rivaluta solo le righe `da_verificare` respinte per quel motivo e attiva quelle che ora rispettano **tutte** le condizioni a–d (le condizioni a–c sono quelle già registrate nel CSV, non vengono ricontrollate sui siti; il dry-run sì).
@@ -303,7 +307,7 @@ Molti comuni sono respinti con "nessun evento futuro valido" solo perché in que
 
 ### Attivare una fonte a mano
 
-1. Verifica a mano la pagina eventi, le note legali (licenza, obbligo di citare la fonte, uso non commerciale se previsto) e il `robots.txt`.
+1. Verifica a mano la pagina eventi, le note legali e il `robots.txt`: licenza CC0 o CC-BY sui contenuti e nessuna clausola non commerciale, altrimenti la fonte non si attiva, nemmeno a mano.
 2. Controlla che il CMS sia `plone`, `wordpress-dci` o `design_comuni_html`. L'importer legge solo i CMS con un adapter: una riga con un altro CMS viene saltata con un avviso.
 3. Nel CSV imposta `stato` a `attivo` e compila le note con la verifica fatta.
 4. Prova con `python run.py --dry-run --source <slug>`. Lo slug è il nome del comune in minuscolo con trattini (es. `modena`).

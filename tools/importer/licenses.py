@@ -6,7 +6,7 @@ Uso:  python licenses.py                    # tutti i 27, scrive reports/licenze
 Per ogni sito cerca nella home (anche nel piè di pagina) e nei percorsi tipici le pagine "Note legali",
 "Termini d'uso", "Licenza", "Privacy", ne estrae la frase testuale sulla licenza e dice se riguarda i
 contenuti o solo il tema/software. Rispetta robots.txt (protego), 1 richiesta/s per host, UA del registro.
-Non cambia MAI la colonna `stato`.
+Non cambia MAI la colonna `stato`; nelle righe `attivo` e `manuale` non scrive nemmeno `licenza` e `note`.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ import httpx
 from detect_cms import is_open, is_restrictive, license_of, links_of
 from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown
 from geo import slugify
-from registry import USER_AGENT, base_url, read_rows, write_rows
+from registry import PROTECTED, USER_AGENT, base_url, read_rows, write_rows
 
 EXTRA = {"modena", "formigine", "sassuolo", "mirandola"}
 REPORT = Path(__file__).parent / "reports" / "licenze_er.md"
@@ -75,13 +75,35 @@ BRAND_WORDS = re.compile(r"\blogo\b|\blogos\b|\bloghi\b|stemm[ai]\b|\bmarchi[o]?
                          r"\bbanner\b|\btestate\b|wappen|\bmarken?\b|grafik|armoiries|\bmarques?\b|[ée]l[ée]ments graphiques", re.I)
 
 
+#: clausola non commerciale: vale solo se la stessa frase parla di riuso dei materiali (REUSE). Solo italiano
+_FINE, _LUCRO = r"(?:fin[ei]|scop[oi])", r"(?:di\s+lucro|commercial[ei])"
+NON_COMMERCIAL = re.compile(rf"(?:senza|non per|non a)\s+(?:alcun[oa]?\s+)?{_FINE}\s+{_LUCRO}|{_FINE}\s+non\s+(?:commercial[ei]|lucrativ[io])|"
+                            rf"(?:uso|utilizzo|riutilizzo)\s+non\s+commerciale|\b(?:non|nulla|vietat\w)\b[^.]{{0,160}}?\b(?:per|a)\s+{_FINE}\s+{_LUCRO}", re.I)
+REUSE = re.compile(r"utilizz|scaric|riprodott|riproduzion|copiat|modificat|rivendut|riuso|riutilizz|distribuit|materiale|contenuti", re.I)
+#: «le associazioni senza fini di lucro possono…»: il non lucro dice chi è il soggetto, non come si usa
+SUBJECT = re.compile(rf"\b(?:associazion[ei]|ent[ei]|organizzazion[ei]|organism[oi]|societ[àa]|soggett[oi]|fondazion[ei]|cooperativ[ae]|comitat[oi]|istituzion[ei]|onlus)\b"
+                     rf"(?:\s+(?!(?:può|possono|potr\w+|usa\w*|utilizz\w+|senza|non|che)\b)[\w'’]+){{0,3}}?,?\s+"
+                     rf"(?:senza|non\s+a(?:venti)?|non\s+per|(?:che\s+)?non\s+(?:hanno|ha|perseguono|persegue|operano|opera|perseguenti|aventi))\s+"
+                     rf"(?:(?:alcun[oa]?|per|a)\s+)?{_FINE}\s+{_LUCRO}", re.I)
+#: «solo da enti senza fini di lucro» invece limita il riuso: il soggetto resta nel confronto
+ONLY = re.compile(r"\b(?:solo|soltanto|soli|sole|esclusiv\w+|unicamente|riservat\w+)\b", re.I)
+
+
+def non_commercial(sentence: str) -> bool:
+    s = sentence if ONLY.search(sentence) else SUBJECT.sub(" ", sentence)
+    return bool(NON_COMMERCIAL.search(s) and REUSE.search(s))
+
+
 def restrictive_clause(html: str) -> bool:
     """True se la pagina limita il riuso dei contenuti. "Tutti i diritti riservati" è accettato solo se la stessa frase o
     la precedente lo riferisce esplicitamente a loghi, stemmi, marchi o elementi grafici ("I loghi … sono di proprietà
-    del Comune. Tutti i diritti riservati."); la licenza aperta sui contenuti è verificata a parte (classify, recommend)."""
+    del Comune. Tutti i diritti riservati."); la licenza aperta sui contenuti è verificata a parte (classify, recommend).
+    È una restrizione anche il riuso limitato ai fini non di lucro (non_commercial)."""
     if ALWAYS_RESTRICTIVE.search(html):
         return True
     ss = sentences(html)
+    if any(non_commercial(s) for s in ss):
+        return True
     return any(RIGHTS_RESERVED.search(s) and not BRAND_WORDS.search(" ".join(ss[max(0, i - 1):i + 1])) for i, s in enumerate(ss))
 
 
@@ -236,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     for r, a in zip(todo, results):
         a["licenza"], a["raccomandazione"] = recommend(a)
         print(f"{a['comune']:<24} {a['cms']:<14} {a['classe']:<14} {a['licenza']:<12} {a['raccomandazione']}", flush=True)
-        if not args.no_csv:  # `stato` non si tocca
+        if not args.no_csv and r["stato"] not in PROTECTED:  # `stato` non si tocca; le righe protette cambiano solo per scelta
             r["licenza"] = a["licenza"]
             # [raccomandazione] e "conflitto" servono ad activate.py: la clausola restrittiva non sta in altre colonne
             tag = f"licenza[{a['raccomandazione'].split()[0]}]" + (" conflitto" if a["conflitto"] else "")

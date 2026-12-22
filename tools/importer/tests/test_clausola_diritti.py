@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
+import licenses  # noqa: E402
 from licenses import classify, restrictive_clause, sentences  # noqa: E402
 from detect_cms import license_of  # noqa: E402
+from registry import COLUMNS  # noqa: E402
 
 HTML = Path(__file__).parent / "fixtures" / "html"
 
@@ -46,3 +48,52 @@ def test_diritti_riservati_nel_piede_di_pagina_resta_una_restrizione():
 ])
 def test_clausola_in_testo_sintetico(testo, atteso):
     assert restrictive_clause(f"<p>{testo}</p>") is atteso
+
+
+@pytest.mark.parametrize("testo", [
+    "Il materiale pubblicato può essere scaricato ed utilizzato esclusivamente senza fini di lucro purché ne venga citata la fonte.",
+    "Pertanto nulla, neppure in parte, può essere copiato, modificato o rivenduto per fini di lucro.",
+    "I contenuti possono essere riutilizzati per scopi non commerciali.",
+    "È vietato l'utilizzo dei contenuti per fini commerciali.",
+    "Gli enti possono usare i contenuti senza fini di lucro.",
+    "I contenuti sono riutilizzabili dai soggetti che non li utilizzino a fini di lucro.",
+    "Le associazioni possono riutilizzare i contenuti solo per scopi non commerciali.",
+    "Il materiale può essere utilizzato solo da enti senza fini di lucro.",
+    "L'utilizzo dei contenuti è riservato alle associazioni senza scopo di lucro.",
+])
+def test_riuso_solo_non_commerciale_e_una_restrizione(testo):
+    assert restrictive_clause(f"<p>{testo}</p>")
+
+
+@pytest.mark.parametrize("testo", [
+    "Le associazioni senza fini di lucro possono richiedere il materiale",
+    "Gli enti senza scopo di lucro possono riutilizzare i contenuti.",
+    "Le organizzazioni non a scopo di lucro possono distribuire materiale informativo.",
+    "Le associazioni di volontariato, che non hanno fini di lucro, possono richiedere il materiale.",
+    "I soggetti che non perseguono scopi di lucro possono inviare contenuti.",
+    "Le associazioni culturali senza alcun fine di lucro pubblicano i propri contenuti.",
+    "Gli organismi non aventi fini di lucro possono ritirare il materiale.",
+    "Il Comune consente il link al sito sia su siti pubblici che a fini di lucro.",
+    "I dati sono riutilizzabili anche per fini commerciali con licenza CC-BY 4.0.",
+])
+def test_non_lucro_del_soggetto_o_uso_commerciale_ammesso_non_e_una_restrizione(testo):
+    assert not restrictive_clause(f"<p>{testo}</p>")
+
+
+def test_licenses_non_riscrive_le_righe_attive_e_manuali(monkeypatch, tmp_path):
+    base = {c: "" for c in COLUMNS} | {"sito": "https://x.it", "cms": "design_comuni_html", "licenza": "CC-BY-4.0", "note": "prima"}
+    rows = [base | {"comune": s, "stato": s} for s in ("attivo", "manuale", "candidato")]
+    prima = [dict(r) for r in rows]
+    visti = []
+
+    def analyze(_, r):
+        visti.append(r["stato"])
+        return {"comune": r["comune"], "cms": r["cms"], "pagina": "https://x.it/note", "frase": "I contenuti sono CC-BY 4.0",
+                "classe": "contenuti", "conflitto": True, "robots_api": "si", "robots_eventi": "si", "errore": ""}
+
+    monkeypatch.setattr(licenses, "read_rows", lambda: rows)
+    monkeypatch.setattr(licenses, "write_rows", lambda r: None)
+    monkeypatch.setattr(licenses, "analyze", analyze)
+    assert licenses.main(["--cms", "design_comuni_html", "--out", str(tmp_path / "r.md")]) == 0
+    assert sorted(visti) == ["attivo", "candidato", "manuale"]
+    assert rows[:2] == prima[:2] and "conflitto" in rows[2]["note"]
