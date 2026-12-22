@@ -12,6 +12,8 @@ web/src/lib/server/bundles.ts (lo controlla tests/test_bundles.py).
 
 Si parte dal bundle già scritto: un import parziale (--regione) non cancella gli eventi delle altre regioni nelle
 celle di confine, e una fonte che oggi non risponde non svuota le sue celle.
+Più job scrivono gli stessi bundle (coverage, sitemap, celle di confine, ogni cella o città con un evento manuale): la testa si
+scrive solo se non è cambiata dalla lettura, altrimenti si rilegge e si riunisce, fino a TRIES volte (#170).
 shortcut: gli eventi creati o approvati dall'admin entrano al prossimo import (sono letti qui ogni volta);
 un evento che cambia cella resta anche in quella vecchia fino alla fine (la webapp deduplica per id).
 """
@@ -21,7 +23,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import random
+import time
 from collections import defaultdict
+
+from google.api_core.exceptions import Conflict, FailedPrecondition, NotFound
 
 log = logging.getLogger("importer")
 
@@ -39,6 +45,9 @@ MAX_COVERAGE = 900_000
 SITEMAP_MAX = 500
 GET_ALL_CHUNK = 300
 BATCH = 400
+TRIES = 5  # letture e scritture di un bundle che un altro job sta cambiando
+PAUSE = 0.5  # secondi: attesa casuale fino a PAUSE × tentativo
+CHANGED = (Conflict, FailedPrecondition, NotFound)  # la testa non è più quella letta (quota e rete si propagano)
 
 
 def compact(ev: dict) -> list:
@@ -91,7 +100,7 @@ def digest(parts: list[str]) -> str:
 
 
 def read(db, names: list[str]) -> tuple[dict[str, dict], int]:
-    """name → {"json": [parti], "hash", "parts"} per i bundle esistenti; più le letture fatte."""
+    """name → {"json": [parti], "hash", "parts", "updateTime"} per i bundle esistenti; più le letture fatte."""
     out: dict[str, dict] = {}
     reads = 0
     docs = [db.collection(COLL).document(n) for n in sorted(set(names))]
@@ -100,7 +109,8 @@ def read(db, names: list[str]) -> tuple[dict[str, dict], int]:
             reads += 1
             if d.exists:
                 x = d.to_dict() or {}
-                out[d.id] = {"json": [x.get("json", "[]")], "hash": x.get("hash"), "parts": x.get("parts", 1)}
+                out[d.id] = {"json": [x.get("json", "[]")], "hash": x.get("hash"), "parts": x.get("parts", 1),
+                             "updateTime": d.update_time}
     more = [(n, db.collection(COLL).document(f"{n}~{k}")) for n, b in out.items() for k in range(1, b["parts"])]
     for i in range(0, len(more), GET_ALL_CHUNK):
         chunk = more[i:i + GET_ALL_CHUNK]
@@ -124,11 +134,14 @@ def intact(bundle: dict) -> bool:
         return False
 
 
-def write_bucket(db, ops: list, name: str, parts: list[str], prev: dict | None, now_ms: int, extra: dict | None = None) -> int:
+def write_bucket(db, ops: list, name: str, parts: list[str], prev: dict | None, now_ms: int, extra: dict | None = None,
+                 guard: bool = False) -> int:
     """Accoda il gruppo di scritture di un bundle se è cambiato; restituisce quante operazioni.
 
     Ordine nel gruppo: prima le parti `~k`, poi la testa (parts=N), per ultime le cancellazioni delle parti in più: chi legge
     la testa trova sempre le sue parti. `extra`: campi in più nella testa (es. version di coverage).
+    guard: la testa si scrive solo se è ancora quella di `prev` (o ancora assente), altrimenti il commit solleva CHANGED; parti e
+    testa stanno nello stesso commit, quindi basta la condizione sulla testa.
     """
     h = digest(parts)
     if prev and prev["hash"] == h:
@@ -136,7 +149,12 @@ def write_bucket(db, ops: list, name: str, parts: list[str], prev: dict | None, 
     ref = lambda n: db.collection(COLL).document(n)  # noqa: E731
     head = {"json": parts[0], "hash": h, "parts": len(parts), "n": len(json.loads(parts[0])), "updatedAt": now_ms} | (extra or {})
     group = [lambda b, r=ref(f"{name}~{k}"), d={"json": p}: b.set(r, d) for k, p in enumerate(parts) if k]
-    group.append(lambda b, r=ref(name), d=head: b.set(r, d))
+    if not guard:
+        group.append(lambda b, r=ref(name), d=head: b.set(r, d))
+    elif prev:
+        group.append(lambda b, r=ref(name), d=head: b.update(r, d, option=db.write_option(last_update_time=prev["updateTime"])))
+    else:
+        group.append(lambda b, r=ref(name), d=head: b.create(r, d))
     group += [lambda b, r=ref(f"{name}~{k}"): b.delete(r) for k in range(len(parts), prev["parts"] if prev else 1)]
     ops.append(group)
     return len(group)
@@ -170,6 +188,10 @@ def commit(db, groups: list) -> None:
     flush()
 
 
+def pause(attempt: int) -> None:
+    time.sleep(random.uniform(0, PAUSE * attempt))
+
+
 def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budget: int,
                  strict: bool = False) -> dict:
     """Aggiorna i bundle delle celle, delle città e della sitemap.
@@ -177,7 +199,7 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
     upserts: eventi (campi del documento + id) da inserire o aggiornare; removed: eventi nascosti (id e, se noti,
     geohash/citySlug). Restituisce le letture e le scritture fatte.
     strict (rimuovi_fonte.py, solo rimozioni): un bundle non integro non si scrive né si cancella e finisce in `skipped`,
-    come quelli fuori budget; uno assente non si crea (ma `sitemap` assente è in `skipped`).
+    come quelli fuori budget o con i tentativi esauriti; uno assente non si crea (ma `sitemap` assente è in `skipped`).
     """
     up: dict[str, dict[str, list]] = defaultdict(dict)  # bucket → id → riga
     gone: dict[str, set[str]] = defaultdict(set)
@@ -191,56 +213,92 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
         for b in buckets_of(ev) + ["sitemap"]:
             gone[b].add(ev["id"])
     names = sorted(set(up) | set(gone))
-    prev, reads = read(db, names)
-    ops: list = []
+    reads = writes = updated = 0
     skipped: list[str] = []
-    if strict:
-        skipped = [n for n in names if (not intact(prev[n]) if n in prev else n == "sitemap")]
-        names = [n for n in names if n in prev and n not in skipped]
-    planned: list[tuple[str, list[str], dict | None]] = []
+    seen: dict = {}  # strict: updateTime dei bundle a più parti letti non integri
+    for attempt in range(1, TRIES + 1):
+        prev, r = read(db, names)
+        reads += r
+        lost: list[str] = []
+        if strict:
+            broken = [n for n in names if n in prev and not intact(prev[n])]
+            # con più parti può essere un altro job a metà scrittura: rotto davvero se la testa resta la stessa
+            lost = [n for n in broken if prev[n]["parts"] > 1 and seen.get(n) != prev[n]["updateTime"]]
+            seen |= {n: prev[n]["updateTime"] for n in lost}
+            bad = [n for n in broken if n not in lost] + [n for n in names if n == "sitemap" and n not in prev]
+            skipped += bad
+            names = [n for n in names if n in prev and n not in broken]
+        planned: list[tuple[str, list[str], dict | None]] = []
+        for name in names:
+            rows = {r[0]: r for r in rows_of(prev.get(name)) if r[3] >= now_ms and r[0] not in gone[name]}
+            rows |= up[name]
+            merged = list(rows.values())
+            if name == "sitemap":
+                merged = sorted(merged, key=lambda r: (r[3], r[0]))[:SITEMAP_MAX]
+            planned.append((name, pack(merged), prev.get(name)))
+        updated = updated or len(planned)
+        # priorità se manca il budget: sitemap, poi celle, poi città
+        planned.sort(key=lambda p: (p[0] != "sitemap", p[0].startswith("c_"), p[0]))
+        reserved = writes  # comprende i bundle persi: il loro nuovo tentativo ha la precedenza su quelli dopo
+        for name, parts, old in planned:
+            group: list = []
+            cost = write_bucket(db, group, name, parts, old, now_ms, guard=True)
+            if reserved + cost > budget:
+                log.warning("Bundle %s non scritto: budget di scritture esaurito (%d)", name, budget)
+                skipped.append(name)
+                continue
+            reserved += cost
+            try:
+                commit(db, group)  # un bundle per commit: un conflitto riguarda un solo nome
+                writes += cost
+            except CHANGED:
+                lost.append(name)
+        names = lost
+        if not names:
+            break
+        if attempt < TRIES:
+            pause(attempt)
     for name in names:
-        rows = {r[0]: r for r in rows_of(prev.get(name)) if r[3] >= now_ms and r[0] not in gone[name]}
-        rows |= up[name]
-        merged = list(rows.values())
-        if name == "sitemap":
-            merged = sorted(merged, key=lambda r: (r[3], r[0]))[:SITEMAP_MAX]
-        planned.append((name, pack(merged), prev.get(name)))
-    # priorità se manca il budget: sitemap, poi celle, poi città
-    planned.sort(key=lambda p: (p[0] != "sitemap", p[0].startswith("c_"), p[0]))
-    writes = 0
-    for name, parts, old in planned:
-        probe: list = []
-        cost = write_bucket(db, probe, name, parts, old, now_ms)
-        if writes + cost > budget:
-            log.warning("Bundle %s non scritto: budget di scritture esaurito (%d)", name, budget)
-            skipped.append(name)
-            continue
-        ops += probe
-        writes += cost
-    commit(db, ops)
-    log.info("Bundle: %d da aggiornare, %d scritture, %d letture", len(planned), writes, reads)
+        skipped.append(name)
+        if gone[name]:  # il prossimo import non ripete le rimozioni: la riga resterebbe fino a endTime
+            log.error("Bundle %s non scritto: cambiato da un altro job a ogni tentativo (%d). Aveva rimozioni: gli eventi tolti "
+                      "possono restare nelle liste fino alla loro fine", name, TRIES)
+            print(f"::warning title=Bundle non aggiornato::{name}: conflitto con un altro job, rimozioni non applicate", flush=True)
+        else:
+            log.warning("Bundle %s non scritto: cambiato da un altro job a ogni tentativo (%d)", name, TRIES)
+    log.info("Bundle: %d da aggiornare, %d scritture, %d letture", updated, writes, reads)
     return {"reads": reads, "writes": writes} | ({"skipped": skipped} if strict else {})
 
 
 def write_coverage(db, docs: dict[str, dict], now_ms: int) -> dict:
     """docs: slug regione → documento coverage/{slug}. Unisce con quelli già nel bundle (import parziali)."""
-    prev, reads = read(db, ["coverage"])
-    old = json.loads(prev["coverage"]["json"][0]) if "coverage" in prev else []
-    regions = {r["slug"]: r for r in old}
-    for slug, d in docs.items():
-        regions[slug] = {"slug": slug, "name": d["name"], "comuni": d["comuni"]}
-    s = dumps(sorted(regions.values(), key=lambda r: r["name"]))
-    if len(s.encode()) > MAX_COVERAGE:
-        log.error("Bundle coverage troppo grande (%d byte): non scritto, la webapp usa i documenti per regione", len(s))
-        return {"reads": reads, "writes": 0}
-    ops: list = []
-    # `version` cambia a ogni giro (anche a copertura invariata) ed è l'ultima cosa che il job scrive: la webapp la mette
-    # nelle chiavi di cache, quindi una versione nuova è visibile solo a bundle completi.
-    writes = write_bucket(db, ops, "coverage", [s], prev.get("coverage"), now_ms, {"version": now_ms})
-    if not writes:
-        writes = bump_version(db, now_ms)
-    commit(db, ops)
-    return {"reads": reads, "writes": writes}
+    reads = 0
+    for attempt in range(1, TRIES + 1):
+        prev, r = read(db, ["coverage"])
+        reads += r
+        old = json.loads(prev["coverage"]["json"][0]) if "coverage" in prev else []
+        regions = {r["slug"]: r for r in old}
+        for slug, d in docs.items():
+            regions[slug] = {"slug": slug, "name": d["name"], "comuni": d["comuni"]}
+        s = dumps(sorted(regions.values(), key=lambda r: r["name"]))
+        if len(s.encode()) > MAX_COVERAGE:
+            log.error("Bundle coverage troppo grande (%d byte): non scritto, la webapp usa i documenti per regione", len(s))
+            return {"reads": reads, "writes": 0}
+        ops: list = []
+        # `version` cambia a ogni giro (anche a copertura invariata) ed è l'ultima cosa che il job scrive: la webapp la mette
+        # nelle chiavi di cache, quindi una versione nuova è visibile solo a bundle completi.
+        writes = write_bucket(db, ops, "coverage", [s], prev.get("coverage"), now_ms, {"version": now_ms}, guard=True)
+        if not writes:
+            break
+        try:
+            commit(db, ops)
+            return {"reads": reads, "writes": writes}
+        except CHANGED:
+            if attempt < TRIES:
+                pause(attempt)
+    else:
+        log.warning("Bundle coverage non scritto: cambiato da un altro job a ogni tentativo (%d)", TRIES)
+    return {"reads": reads, "writes": bump_version(db, now_ms)}
 
 
 def bump_version(db, now_ms: int) -> int:

@@ -92,7 +92,7 @@ class FakeDb:
     def get_all(self, refs):
         for _, n in refs:
             d = self.docs.get(n)
-            yield type("D", (), {"id": n, "exists": d is not None, "to_dict": lambda self, d=d: d})()
+            yield type("D", (), {"id": n, "exists": d is not None, "update_time": 0, "to_dict": lambda self, d=d: d})()
 
     def batch(self):
         db = self

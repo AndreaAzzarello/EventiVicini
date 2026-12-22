@@ -302,7 +302,7 @@ Limiti della sospensione:
 **Rimozione degli eventi pubblicati** (`rimuovi_fonte.py`, su richiesta del titolare). Ordine obbligato:
 
 1. `python activate.py --sospendi <nome> --motivo "..."`, poi `python build_source_licenses.py`; se la fonte è in `sources/mac-mini.txt`, toglila a mano.
-2. Porta il registro su `main` (l'import legge i CSV da lì) e controlla che nessun import sia in corso: lavorano sugli stessi bundle (#170).
+2. Porta il registro su `main` (l'import legge i CSV da lì) e controlla che nessun import sia in corso: un import che ha già raccolto quegli eventi li rimetterebbe nelle liste, e `weekend` e `sm_*` non sono protetti dalle scritture contemporanee.
 3. `python rimuovi_fonte.py <nome>` elenca gli eventi senza scrivere; `--apply` li rimuove. Servono le credenziali del service account anche per il solo elenco.
 4. Lancia «Import eventi» per la regione: aggiorna la copertura e le parti della sitemap in cache. Finché non è passato, il job `cleanup` può rimettere gli eventi in sitemap e «weekend».
 
