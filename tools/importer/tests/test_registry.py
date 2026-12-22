@@ -152,7 +152,7 @@ def test_merge_nuova_riga():
     assert out[0]["note"] == "auto: sito non in IndicePA" and out[0]["sito"] == ""
 
 
-@pytest.mark.parametrize("stato", ["attivo", "manuale"])
+@pytest.mark.parametrize("stato", ["attivo", "manuale", "sospeso"])
 def test_merge_protette_non_toccate(stato):
     r = row(codice_istat="036023", comune="Vecchio", sito="https://old.it", cms="plone", stato=stato)
     before = dict(r)
@@ -204,6 +204,31 @@ def test_merge_sito_alternativo_non_tocca_le_protette():
     before = dict(r)
     assert merge([r], COMUNI, {}, {"036023": "https://alt.it"}) == [before]
     assert apply_alt_site(r, "https://alt.it", "2026-12-10") is False and r == before
+
+
+def test_sospesa_intatta_con_sito_alternativo_e_detect_force(monkeypatch):
+    r = row(regione="Lazio", comune="Beta", codice_istat="002", sito="https://old.it", cms="plone", licenza="CC-BY-4.0",
+            stato="sospeso", note="attivazione: richiesta del titolare")
+    prima = dict(r)
+    assert apply_alt_site(r, "https://new.it", "2026-12-22") is False and r == prima
+    monkeypatch.setattr(detect_cms, "read_rows", lambda: [r])
+    monkeypatch.setattr(detect_cms, "write_rows", lambda rows: None)
+    monkeypatch.setattr(detect_cms, "read_alt_sites", lambda: {"002": "https://new.it"})
+    monkeypatch.setattr(detect_cms, "detect", lambda f, sito: pytest.fail("rete"))
+    assert detect_cms.main(["--force"]) == 0 and r == prima
+
+
+def test_copertura_non_legge_le_sospese(monkeypatch, tmp_path):
+    import copertura
+
+    base = {"cms": "design_comuni_html", "sito": "https://x.it", "licenza": "CC-BY-4.0", "robots_ok": "si"}
+    rows = [row(comune="Alfa", stato="attivo", **base), row(comune="Beta", stato="sospeso", **base)]
+    letti = []
+    monkeypatch.setattr(copertura, "read_rows", lambda: rows)
+    monkeypatch.setattr(copertura, "REPORT", tmp_path / "c.md")
+    monkeypatch.setattr(copertura, "estimate", lambda client, r, now: letti.append(r["comune"]) or (1, ""))
+    assert copertura.main([]) == 0
+    assert letti == ["Alfa"] and "| Beta |" not in (tmp_path / "c.md").read_text(encoding="utf-8")
 
 
 def test_apply_alt_site_stesso_sito_conserva_e_cambio_azzera():

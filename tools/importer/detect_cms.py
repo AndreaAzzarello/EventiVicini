@@ -5,7 +5,7 @@ Uso:  python detect_cms.py                        # righe non ancora analizzate
       python detect_cms.py --force                # rianalizza anche le righe già fatte
       python detect_cms.py --report               # solo il riepilogo, senza visitare nulla
 Rispetta robots.txt prima di ogni richiesta, al massimo 1 richiesta al secondo per sito, User-Agent
-identificativo. Non tocca mai le righe con stato attivo o manuale. Non attiva nessuna fonte:
+identificativo. Non tocca mai le righe con stato attivo, manuale o sospeso. Non attiva nessuna fonte:
 al massimo propone "candidato"; "attivo" lo imposti tu nel CSV.
 """
 

@@ -99,7 +99,7 @@ Dal registro delle fonti, stato al **3 dicembre 2026**: **20 regioni**, circa **
 
 Fonti: `tools/importer/sources/*.csv` (conteggio delle righe con stato `attivo`) e i report in [`tools/importer/reports/`](tools/importer/reports/).
 
-**Come si scelgono le fonti.** Una fonte diventa attiva solo se: esiste un adapter per il suo CMS; la licenza dei **contenuti** è CC0 o CC-BY (mai NC, ND, SA, «tutti i diritti riservati» sui contenuti); il `robots.txt` consente i percorsi usati; un dry-run produce almeno un evento futuro valido con coordinate coerenti. Il resto resta `da_verificare` o `escluso`, con il motivo in `note`. L'importer fa una richiesta al secondo per sito, con User-Agent identificativo, e ogni evento mostra e linka la fonte. Procedura completa in [docs/importer.md](docs/importer.md). Per proporre un comune: [CONTRIBUTING.md](CONTRIBUTING.md#proporre-una-nuova-fonte-comunale).
+**Come si scelgono le fonti.** Una fonte diventa attiva solo se: esiste un adapter per il suo CMS; la licenza dei **contenuti** è CC0 o CC-BY (mai NC, ND, SA, «tutti i diritti riservati» sui contenuti); il `robots.txt` consente i percorsi usati; un dry-run produce almeno un evento futuro valido con coordinate coerenti. Il resto resta `da_verificare` o `escluso`, con il motivo in `note`; una fonte fermata per licenza o richiesta del titolare è `sospeso`. L'importer fa una richiesta al secondo per sito, con User-Agent identificativo, e ogni evento mostra e linka la fonte. Procedura completa in [docs/importer.md](docs/importer.md). Per proporre un comune: [CONTRIBUTING.md](CONTRIBUTING.md#proporre-una-nuova-fonte-comunale).
 
 <a id="privacy"></a>
 ## Privacy

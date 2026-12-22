@@ -2,7 +2,8 @@
 
 Stati: da_verificare (appena creata o dubbia) · candidato (CMS supportato, robots e licenza ok: serve la tua
 conferma) · escluso (robots lo vieta o licenza restrittiva) · attivo (l'importer la legge) · manuale (a mano:
-gli script automatici non la toccano mai).
+gli script automatici non la toccano mai) · sospeso (licenza o richiesta del titolare: solo activate.py --riprendi
+la riapre).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ SOURCES_DIR = Path(__file__).parent / "sources"
 ALT_SITES = Path(__file__).parent / "siti_alternativi.csv"  # fuori da sources/: read_rows() legge ogni *.csv di quella cartella
 COLUMNS = ["regione", "provincia", "comune", "codice_istat", "sito", "url_eventi", "cms", "fornitore", "stato",
            "licenza", "robots_ok", "note", "comune_alt"]  # comune_alt: nome nell'altra lingua ufficiale (Bozen, Aoste)
-PROTECTED = {"manuale", "attivo"}  # righe che gli script automatici non modificano
+PROTECTED = {"manuale", "attivo", "sospeso"}  # righe che gli script automatici non modificano
 
 
 def _read(path: Path) -> list[dict]:
