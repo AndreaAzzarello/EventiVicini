@@ -53,6 +53,12 @@ Esecuzioni del run-2:
 
 **Fuori ambito.** Un rate limit su `/api/*` e `/eventi/*` richiede un dominio proprio sulla zona Cloudflare (non c'è su `pages.dev`): è già tra i punti aperti di #7. Issue proposta: «Amplificazione delle letture con id casuali».
 
+**Aggiornamento del 22 dicembre 2026 (#134): rischio accettato, nessun codice.**
+- Caso peggiore: `/api/events` a 100 km con coordinate sempre diverse costa circa 85 letture a richiesta, quindi circa 600 richieste esauriscono le 50.000 del giorno (calcolo, non misura). Con 25 id nuovi ne servono circa 2.000.
+- A quota esaurita restano servite le copie in cache (memoria dell'isolate e Cache API, per data center) fino a 2 giorni; il resto va in errore fino al reset. La quota è la stessa dell'importer.
+- Scartati: binding `ratelimits` (non è tra quelli supportati da Pages), Worker separato, tetto in memoria (vale per isolate, non ferma l'abuso).
+- Si riapre se c'è un dominio proprio (rate limit di Cloudflare) oppure se la console Firebase mostra letture anomale.
+
 ## Esito 2: lettura diretta di Firestore con la chiave web pubblica
 
 **Che cosa dice il codice** (`firebase/firestore.rules`). `events`, `coverage`, `bundles` e `stats` si leggono solo come admin; `users`, `limits` e `favorites` solo dal proprietario; `submissions` dal proprietario o dall'admin; `reports` solo dall'admin; tutto il resto è chiuso.
@@ -98,6 +104,11 @@ Esecuzioni del run-2:
 - Account: i tetti valgono per account. La documentazione di Firebase Authentication (pagina dei limiti) indica per il piano Spark un massimo di 5 email di accesso con link al giorno (nota: limite «cambiato di recente», oltre serve un metodo di pagamento). Non è verificato in produzione. Se vale, creare molti account tramite link email non è praticabile in grande numero; il rischio opposto è che pochi accessi bastino a esaurire il tetto e a bloccare gli accessi legittimi, e che l'accesso con Google resti l'unico canale. Va verificato in produzione e valutato a parte.
 
 **Perché «mitigato per utente, aperto nel complesso».** I tetti sono per account e non esiste un tetto di ritmo complessivo su segnalazioni anonime, ciclo proposta e ritiro e modifiche del profilo. Issue proposta: «Limiti di frequenza su segnalazioni anonime e ciclo delle proposte». Le correzioni vanno trattate in una issue a parte: questo run non tocca le regole.
+
+**Aggiornamento del 22 dicembre 2026 (#136): link via email mantenuto, limite accettato.**
+- Con 5 email al giorno (documentazione, non verificato in produzione), a tetto raggiunto non si entra con il link fino al giorno dopo; resta Google.
+- Vale anche per «Elimina account e dati»: chi è entrato via email e non ha un accesso recente non riceve il link di conferma. Il messaggio dice di riprovare il giorno dopo o di chiedere la cancellazione all'email di contatto.
+- Si riapre se gli utenti segnalano errori di quota.
 
 ## Limiti dichiarati: che cosa non è verificabile senza produzione
 

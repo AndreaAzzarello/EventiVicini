@@ -14,6 +14,8 @@ const MESSAGES: Record<string, string> = {
 	'auth/invalid-action-code': 'Il link non è più valido (forse è già stato usato o è scaduto). Richiedine uno nuovo.',
 	'auth/expired-action-code': 'Il link è scaduto. Richiedine uno nuovo.',
 	'auth/too-many-requests': 'Troppi tentativi. Aspetta qualche minuto e riprova.',
+	// Piano Spark: 5 email di accesso con link al giorno, per tutto il progetto.
+	'auth/quota-exceeded': 'Per oggi le email di accesso sono finite. Riprova domani o continua con Google.',
 	'auth/user-mismatch': 'Il link appartiene a un altro account.',
 	'auth/requires-recent-login': 'Per sicurezza devi accedere di nuovo prima di continuare.',
 	'auth/unauthorized-continue-uri': 'Dominio non autorizzato in Firebase: avvisa il gestore del sito.',
@@ -24,6 +26,13 @@ export function authMessage(e: unknown): string {
 	if (isVerifyError(e)) return VERIFY_MESSAGE;
 	const code = (e as { code?: string })?.code ?? '';
 	return MESSAGES[code] ?? 'Qualcosa è andato storto. Riprova tra poco.';
+}
+
+/** Nel flusso di eliminazione dell'account: senza email di conferma resta la richiesta di cancellazione all'email di contatto. */
+export function deleteMessage(e: unknown, contact: string): string {
+	if ((e as { code?: string })?.code === 'auth/quota-exceeded')
+		return `Per oggi le email di conferma sono finite. Riprova domani oppure chiedi la cancellazione scrivendo a ${contact}.`;
+	return authMessage(e);
 }
 
 /**

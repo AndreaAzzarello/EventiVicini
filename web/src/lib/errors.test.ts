@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { authMessage } from './auth';
+import { authMessage, deleteMessage } from './auth';
 import { VERIFY_MESSAGE, errorMessage, isVerifyError, noteAppCheck, resetAppCheckNote } from './errors';
 
 const FALLBACK = 'Testo di sempre.';
@@ -52,5 +52,23 @@ describe('altri errori', () => {
 	it('authMessage: i codici di Auth restano, la verifica ha il suo testo', () => {
 		expect(authMessage(Object.assign(new Error('x'), { code: 'auth/network-request-failed' }))).toBe('Connessione assente o instabile. Riprova.');
 		expect(authMessage(new Error('turnstile-load'))).toBe(VERIFY_MESSAGE);
+	});
+});
+
+describe('quota delle email di accesso (5 al giorno sul piano Spark)', () => {
+	const quota = Object.assign(new Error('x'), { code: 'auth/quota-exceeded' });
+	const contact = 'contatto@example.org';
+
+	it('accesso: riprovare domani o usare Google', () => {
+		expect(authMessage(quota)).toBe('Per oggi le email di accesso sono finite. Riprova domani o continua con Google.');
+	});
+	it('eliminazione account: riprovare domani o scrivere al contatto', () => {
+		expect(deleteMessage(quota, contact)).toBe(
+			`Per oggi le email di conferma sono finite. Riprova domani oppure chiedi la cancellazione scrivendo a ${contact}.`
+		);
+	});
+	it('eliminazione account: gli altri errori restano quelli di authMessage', () => {
+		const net = Object.assign(new Error('x'), { code: 'auth/network-request-failed' });
+		expect(deleteMessage(net, contact)).toBe(authMessage(net));
 	});
 });
