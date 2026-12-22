@@ -440,7 +440,7 @@ class DesignComuniHtmlAdapter(RowSource):
                 raise httpx.HTTPError(f"robots.txt vieta la pagina eventi (Disallow): {starts[0]}")
             raise httpx.HTTPError(f"pagina eventi assente o non leggibile ({', '.join(dict.fromkeys(why)) or 'nessuna risposta'}): {starts[0]}")
         if listing and not found:
-            log.info("%s: lista senza link a eventi: %s", self.name, desc := describe_page(first, cached))
+            log.info("%s: lista senza link a eventi: %s", self.name, desc := describe_page(first, cached, listing))
             if "titolo «One moment, please...»" in desc:  # pagina anti-bot: fonte saltata (eventi conservati), non «ok, 0 eventi»
                 raise httpx.HTTPError(f"pagina anti-bot «One moment, please...»: {listing}")
         if listing:
@@ -659,14 +659,20 @@ def _end_ms(d: dict | None) -> int | None:
     return int(d["end"].timestamp() * 1000) if d else None
 
 
-def describe_page(page: str, cached: bool = False) -> str:
-    """Una riga per capire una lista vuota: da cache (304) o dalla rete, byte, <title> e numero di card. Serve a distinguere
-    «nessun evento in programma» da una pagina di manutenzione o priva della lista (Molise: 27 e 28/11, lista vuota a intermittenza)."""
+def describe_page(page: str, cached: bool = False, url: str = "") -> str:
+    """Una riga per capire una lista vuota: da cache (304) o dalla rete, byte, <title>, numero di card e quante hanno un link
+    a evento. Serve a distinguere «nessun evento in programma» da una pagina di manutenzione o priva della lista (Molise: 27 e
+    28/11, lista vuota a intermittenza). Con 0 card con link a evento non ci sono card evento: view vuota o pagina cambiata
+    (Lanuvio e Nettuno 22/12: solo card di navigazione). Con più di 0 e nessun link in lista, le card evento ci sono ma sono
+    tutte già finite (filtro .data_num di parse_list). Senza url ogni link relativo conta come evento: passarlo sempre."""
     tree = LexborHTMLParser(page)
     title = tree.css_first("title")
     name = _clean(title.text()) if title else ""
-    cards = len(tree.css(".cmp-list-card-img, .cmp-card-latest-messages, .card-wrapper, article"))
-    return f"{'da cache' if cached else 'dalla rete'}, {len(page.encode('utf-8'))} byte, titolo «{name[:80]}», {cards} card"
+    cards = tree.css(".cmp-list-card-img, .cmp-card-latest-messages, .card-wrapper, article")
+    host, here = urlsplit(url).netloc, urlsplit(url).path.rstrip("/")
+    with_link = sum(1 for c in cards if any(_event_href(urljoin(url, x.attributes.get("href") or ""), host, here) for x in c.css("a[href]")))
+    return (f"{'da cache' if cached else 'dalla rete'}, {len(page.encode('utf-8'))} byte, titolo «{name[:80]}», {len(cards)} card, "
+            f"{with_link} con link a evento")
 
 
 def parse_list(page: str, url: str, today: date, dated: set[str] | None = None) -> tuple[list[str], str | None]:
