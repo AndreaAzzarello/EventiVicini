@@ -5,6 +5,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parents[1]))
 sys.path.insert(0, str(Path(__file__).parent))
 import bundles  # noqa: E402
@@ -215,3 +217,203 @@ def test_i_bundle_non_portano_campi_privati_ne_testi_lunghi():
     """I bundle sono letti da chiunque dal sito: solo i campi della card e della mappa (niente autori, link, descrizioni)."""
     assert PRIVATI.isdisjoint(bundles.FIELDS)
     assert len(bundles.FIELDS) == len(set(bundles.FIELDS))
+
+
+# Job paralleli sugli stessi bundle (#170): B scrive tra la lettura e la scrittura di A.
+
+class Race(FakeFirestore):
+    """`other()` scrive subito dopo la lettura numero `at` del job A; con times > 1 anche dopo le successive."""
+
+    def __init__(self, data=None):
+        super().__init__(data)
+        self.arm(None, times=0)
+
+    def arm(self, other, at=1, times=1):
+        self.other, self.at, self.times_left, self.busy = other, at, times, False
+
+    def get_all(self, refs, field_paths=None):
+        out = super().get_all(refs, field_paths)
+        if self.other and not self.busy and self.times_left:
+            self.at -= 1
+            if self.at <= 0:
+                self.times_left -= 1
+                self.busy = True
+                self.other()
+                self.busy = False
+        return out
+
+
+@pytest.fixture(autouse=True)
+def _senza_attese(monkeypatch):
+    monkeypatch.setattr(bundles, "PAUSE", 0, raising=False)
+
+
+def ids(db, name):
+    prev, _ = bundles.read(db, [name])
+    return {r[0] for r in bundles.rows_of(prev.get(name))}
+
+
+GONE = [{"id": "e1", "geohash": "u0qa3xyz", "citySlug": "modena"}]
+
+
+def test_due_job_sulla_copertura_restano_entrambe_le_regioni():
+    db = Race()
+    bundles.write_coverage(db, {"umbria": {"name": "Umbria", "comuni": []}}, NOW)
+    db.arm(lambda: bundles.write_coverage(db, {"puglia": {"name": "Puglia", "comuni": [{"slug": "bari"}]}}, NOW + 1))
+    bundles.write_coverage(db, {"lazio": {"name": "Lazio", "comuni": []}}, NOW + 2)
+    assert [r["slug"] for r in stored(db, "coverage")] == ["lazio", "puglia", "umbria"]
+
+
+@pytest.mark.parametrize("before", [[], [ev(0)]], ids=["bundle assente", "bundle esistente"])
+def test_due_job_sulla_stessa_cella_restano_gli_eventi_di_entrambi(before):
+    db = Race()
+    bundles.write_events(db, before, [], NOW, 100)
+    db.arm(lambda: bundles.write_events(db, [ev(2, citySlug="b")], [], NOW, 100))
+    bundles.write_events(db, [ev(3, citySlug="a")], [], NOW, 100)
+    for name in ("g_u0qa", "sitemap"):
+        assert ids(db, name) == {e["id"] for e in before} | {"e2", "e3"}, name
+
+
+def test_una_rimozione_di_un_altro_job_non_ritorna():
+    # la città ha un evento manuale (m), quindi la scrivono tutti i job; quello scaduto (e9) cambia l'hash anche per A
+    db = Race()
+    manual = ev("m")
+    bundles.write_events(db, [manual, ev(1), ev(9, endTime=NOW + 1)], [], NOW, 100)
+    db.arm(lambda: bundles.write_events(db, [manual], GONE, NOW + 5, 100))
+    bundles.write_events(db, [manual, ev(4)], [], NOW + 5, 100)
+    for name in ("c_modena", "g_u0qa", "sitemap"):
+        assert ids(db, name) == {"em", "e4"}, name
+
+
+@pytest.mark.parametrize("at", [1, 2], ids=["tra testa e parti", "dopo le parti"])
+def test_bundle_a_piu_parti_l_altro_job_scrive_durante_la_lettura(monkeypatch, at):
+    monkeypatch.setattr(bundles, "MAX_PART", 400)
+    db = Race()
+    bundles.write_events(db, [ev(i) for i in range(10, 20)], [], NOW, 100)
+    parts = db.data["bundles/g_u0qa"]["parts"]
+    assert parts > 1
+    # B aggiunge righe in testa: quelle vecchie slittano da una parte all'altra
+    db.arm(lambda: bundles.write_events(db, [ev(i) for i in range(5)], [], NOW, 100), at=at)
+    bundles.write_events(db, [ev(50)], [], NOW, 100)
+    want = {f"e{i}" for i in [*range(5), *range(10, 20), 50]}
+    for name in ("g_u0qa", "c_modena", "sitemap"):
+        prev, _ = bundles.read(db, [name])
+        assert ids(db, name) == want and bundles.intact(prev[name]), name
+    assert db.data["bundles/g_u0qa"]["parts"] > parts
+
+
+def test_strict_con_conflitto_rimuove_e_tiene_le_righe_dell_altro_job():
+    db = Race()
+    bundles.write_events(db, [ev(1), ev(2)], [], NOW, 100)
+    db.arm(lambda: bundles.write_events(db, [ev(3)], [], NOW, 100))
+    out = bundles.write_events(db, [], GONE, NOW, 100, strict=True)
+    assert out["skipped"] == [] and ids(db, "c_modena") == ids(db, "g_u0qa") == {"e2", "e3"}
+
+
+def test_strict_piu_parti_lette_a_meta_di_una_scrittura_si_rileggono(monkeypatch):
+    # testa vecchia e parti nuove non tornano con l'hash: è un altro job, non un bundle rotto
+    monkeypatch.setattr(bundles, "MAX_PART", 400)
+    db = Race()
+    bundles.write_events(db, [ev(i) for i in range(10, 20)], [], NOW, 100)
+    db.arm(lambda: bundles.write_events(db, [ev(i) for i in range(5)], [], NOW, 100))
+    out = bundles.write_events(db, [], [{"id": "e10", "geohash": "u0qa3xyz", "citySlug": "modena"}], NOW, 100, strict=True)
+    assert out["skipped"] == []
+    for name in ("g_u0qa", "c_modena", "sitemap"):
+        prev, _ = bundles.read(db, [name])
+        assert ids(db, name) == {f"e{i}" for i in [*range(5), *range(11, 20)]} and bundles.intact(prev[name]), name
+
+
+def test_strict_bundle_non_piu_integro_alla_rilettura_non_si_tocca():
+    db = Race()
+    bundles.write_events(db, [ev(1), ev(2)], [], NOW, 100)
+
+    def rompi():
+        b = db.batch()
+        b.set(db.collection("bundles").document("c_modena"), {"json": "[]", "hash": "x", "parts": 1})
+        b.commit()
+
+    db.arm(rompi)
+    out = bundles.write_events(db, [], GONE, NOW, 100, strict=True)
+    assert out["skipped"] == ["c_modena"] and db.data["bundles/c_modena"]["hash"] == "x"
+    assert ids(db, "g_u0qa") == {"e2"}
+
+
+def _sempre_in_conflitto(db):
+    """L'altro job cambia la cella dopo ogni lettura."""
+    n = iter(range(100, 200))
+    db.arm(lambda: bundles.write_events(db, [ev(next(n), citySlug="b")], [], NOW, 100), times=99)
+
+
+def test_tentativi_esauriti_con_rimozioni_errore_e_avviso_col_nome(caplog, capsys):
+    db = Race()
+    bundles.write_events(db, [ev(1), ev(2)], [], NOW, 100)
+    _sempre_in_conflitto(db)
+    out = bundles.write_events(db, [], GONE, NOW, 100, strict=True)  # nessuna eccezione
+    db.arm(None)
+    assert sorted(out["skipped"]) == ["g_u0qa", "sitemap"] and ids(db, "c_modena") == {"e2"}
+    assert {"e1", "e2", "e100"} <= ids(db, "g_u0qa")  # i dati dell'altro job restano
+    errors = " ".join(r.getMessage() for r in caplog.records if r.levelname == "ERROR")
+    lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("::warning")]
+    assert len(lines) == 2
+    for name in ("g_u0qa", "sitemap"):
+        assert name in errors and any(name in x for x in lines)
+
+
+def test_tentativi_esauriti_senza_rimozioni_solo_log(caplog, capsys):
+    db = Race()
+    _sempre_in_conflitto(db)
+    out = bundles.write_events(db, [ev(1)], [], NOW, 100)
+    db.arm(None)
+    assert out["writes"] == 1 and ids(db, "c_modena") == {"e1"} and "e1" not in ids(db, "g_u0qa")
+    assert "g_u0qa" in caplog.text and not any(r.levelname == "ERROR" for r in caplog.records)
+    assert "::warning" not in capsys.readouterr().out
+
+
+def test_copertura_tentativi_esauriti_resta_quella_dell_altro_job_con_version_nuova():
+    db = Race()
+    n = iter(range(100))
+    db.arm(lambda: bundles.write_coverage(db, {"puglia": {"name": "Puglia", "comuni": [{"slug": f"x{next(n)}"}]}}, NOW), times=99)
+    out = bundles.write_coverage(db, {"lazio": {"name": "Lazio", "comuni": []}}, NOW + 9)
+    db.arm(None)
+    assert out["writes"] == 1 and [r["slug"] for r in stored(db, "coverage")] == ["puglia"]
+    assert db.data["bundles/coverage"]["version"] == NOW + 9
+
+
+def test_quota_esaurita_si_propaga_senza_nuovi_tentativi(monkeypatch):
+    from google.api_core.exceptions import ResourceExhausted
+
+    db = FakeFirestore()
+    calls = []
+
+    def batch():
+        b = FakeFirestore.batch(db)
+
+        def commit():
+            calls.append(1)
+            raise ResourceExhausted("quota")
+
+        b.commit = commit
+        return b
+
+    monkeypatch.setattr(db, "batch", batch)
+    with pytest.raises(ResourceExhausted):
+        bundles.write_events(db, [ev(1)], [], NOW, 100)
+    assert len(calls) == 1
+
+
+def test_letture_e_scritture_contate_e_budget_anche_nei_nuovi_tentativi():
+    db = Race()
+    out = bundles.write_events(db, [ev(1)], [], NOW, 100)
+    assert (out["reads"], out["writes"]) == (3, 3) == (db.reads, db.writes)  # senza conflitti: come prima
+    spent = []
+
+    def other():
+        r, w = db.reads, db.writes
+        bundles.write_events(db, [ev(2, citySlug="b")], [], NOW, 100)
+        spent.append((db.reads - r, db.writes - w))
+
+    db.reads = db.writes = 0
+    db.arm(other)
+    out = bundles.write_events(db, [ev(3)], [], NOW, 3)
+    assert out["writes"] == db.writes - spent[0][1] == 3  # budget rispettato: i commit falliti non contano
+    assert out["reads"] == db.reads - spent[0][0] == 5  # 3 + le 2 riletture (cella e sitemap)

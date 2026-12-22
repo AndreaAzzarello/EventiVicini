@@ -38,6 +38,11 @@ OTHERS = [ev("m1", source="manual"), ev("u1", source="user"), ev("z1", "https://
           ev("z2", "https://altro.it/e")]
 
 
+@pytest.fixture(autouse=True)
+def _senza_attese(monkeypatch):
+    monkeypatch.setattr(bundles, "PAUSE", 0)  # un bundle a più parti non integro si rilegge una volta prima di arrendersi
+
+
 def world(events=None):
     events = MINE + OTHERS if events is None else events
     db = FakeFirestore({f"events/{e['id']}": {k: v for k, v in e.items() if k != "id"} for e in events})
