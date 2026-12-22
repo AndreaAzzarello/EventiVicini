@@ -180,6 +180,17 @@ def test_lista_senza_link_scrive_una_riga_di_diagnosi(caplog):
     assert "titolo «Eventi – Comune», 1 card" in describe_page("<html><title> Eventi – Comune </title><article>a</article></html>")
     assert describe_page("<html></html>", cached=True).startswith("da cache, ") and "titolo «», 0 card" in describe_page("<html></html>")
 
+    # 22/12: Lanuvio e Nettuno con la view eventi vuota (solo card di navigazione); Colleferro vuota davvero
+    nav = '<article class="it-card"><h3><a href="/tipi-di-evento/commemorazione">Commemorazione</a></h3></article>'
+    colleferro = ('<html><title>Eventi | Comune di Colleferro</title><div class="container py-5 view-empty"><p></p></div>'
+                  + nav + nav.replace("commemorazione", "convegno") + "</html>")
+    url = "https://www.comune.colleferro.rm.it/vivere-il-comune/eventi"
+    assert "titolo «Eventi | Comune di Colleferro», 2 card, 0 con link a evento" in describe_page(colleferro, url=url)
+    lanuvio = ('<html><title>Eventi | Comune di Lanuvio</title><article class="it-card it-card-image"><h2><a href="/vivere-il-comune/eventi/'
+               'lanuvio-natale-2026">Lanuvio Natale 2026</a></h2><p class="it-card-subtitle">1 dicembre 2026</p>'
+               '<a href="/tipi-di-evento/evento-religioso">Evento religioso</a></article>' + nav + "</html>")
+    assert describe_page(lanuvio, url="https://www.comune.lanuvio.rm.it/vivere-il-comune/eventi").endswith("2 card, 1 con link a evento")
+
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/robots.txt":
             return httpx.Response(200, text="User-agent: *\nAllow: /")
