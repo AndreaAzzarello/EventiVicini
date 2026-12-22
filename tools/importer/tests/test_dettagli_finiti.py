@@ -331,3 +331,15 @@ def test_riga_di_regione_somma_le_fonti(tmp_path, monkeypatch, caplog):
             "(fonti con coda 1), sitemap vuote saltate 1"]
     finally:
         detailmemo.reset()
+
+
+def test_lista_vuota_ma_sitemap_con_eventi_non_e_un_errore_anche_con_tre_futuri_in_memoria():
+    """Loreto, Ronciglione, Torrice, Greccio: la lista non ha link ma la sitemap sì; la guardia «lista vuota» scatta solo se anche la sitemap è vuota."""
+    s = Site()
+    s.add(0, DAY0 + timedelta(days=5))  # in sitemap, non in lista
+    memo = DetailMemo(None)
+    for n in (1, 2, 3):  # tre futuri noti sull'host, fuori dalla sitemap di oggi
+        memo.record(f"https://x.it/eventi/e{n}", detailmemo.finished_cutoff_ms(DAY0) + 10 * 86_400_000, DAY0)
+    assert memo.pending("x.it", int(at(DAY0).timestamp() * 1000)) == 3
+    evs, _ = s.run_day(memo, DAY0)
+    assert len(evs) == 1

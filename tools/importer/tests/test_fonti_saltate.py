@@ -224,3 +224,32 @@ def test_source_events_solo_fonti_che_hanno_risposto():
     out = source_events({"modena": {"error": None, "events": 12}, "carpi": {"error": None, "events": 0},
                          "mirandola": {"error": "timed out", "events": 0}})
     assert out == {"carpi": 0, "modena": 12}
+
+
+def test_lista_vuota_con_eventi_noti_va_al_secondo_tentativo_e_resta_saltata(monkeypatch):
+    """Percorso intero: HTTPError dell'adapter → kind vuoto → secondo tentativo dopo retry_wait → errore, fonte saltata, eventi di ieri tenuti."""
+    from adapters.design_comuni_html import DesignComuniHtmlAdapter
+    from detailmemo import DetailMemo
+    from fetch import Fetcher
+
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        calls.append(req.url.path)
+        return httpx.Response(200, text="<html><head><title>Eventi</title></head><body></body></html>")
+
+    memo = DetailMemo(None)
+    end = int(datetime(2026, 12, 30, tzinfo=ROME).timestamp() * 1000)
+    for i in range(3):
+        memo.record(f"https://www.comune.test.it/eventi/e{i}", end, datetime(2026, 11, 1).date())
+    a = DesignComuniHtmlAdapter("modena", "https://www.comune.test.it", "Modena", "MO", "Emilia-Romagna", None,
+                                "https://www.comune.test.it/eventi",
+                                fetcher=Fetcher(httpx.Client(transport=httpx.MockTransport(handler)), min_interval=0, backoff=0), memo=memo)
+    stats, kw = collect(monkeypatch, {"modena": a}, retry_wait=300)
+    st = stats["modena"]
+    assert kw["slept"] == [300] and len(calls) == 2  # una lettura della lista per tentativo
+    assert st["retry"] == "fallito" and "lista vuota ma 3" in st["error"]
+    assert not any(st.get(k) for k in ("parked", "cluster", "connect", "budget"))
+    assert [x["source"] for x in skipped_sources(stats, {"emilia-romagna": YESTERDAY})] == ["modena"]

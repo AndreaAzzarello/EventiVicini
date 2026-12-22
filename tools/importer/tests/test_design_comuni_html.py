@@ -219,3 +219,51 @@ def test_pagina_anti_bot_e_un_errore_non_zero_eventi():
                                 fetcher=Fetcher(httpx.Client(transport=httpx.MockTransport(handler)), min_interval=0, backoff=0))
     with pytest.raises(httpx.HTTPError, match="anti-bot"):
         list(a.events(None, datetime(2026, 12, 21, tzinfo=ROME), 60))
+
+
+def _lista_vuota(memo, ends):
+    """Adapter con lista senza link a eventi (view vuota) e memo con dettagli di fine `ends` (ms) sull'host."""
+    import httpx
+
+    from fetch import Fetcher
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        return httpx.Response(200, text="<html><head><title>Eventi | Comune di X</title></head><body><p></p></body></html>")
+
+    if memo is not None:
+        for i, end in enumerate(ends):
+            memo.record(f"https://x.it/vivere-il-comune/eventi/e{i}", end, date(2026, 12, 22))
+    return DesignComuniHtmlAdapter("x", "https://x.it", "X", "RM", "Lazio", None, "https://x.it/vivere-il-comune/eventi",
+                                   fetcher=Fetcher(httpx.Client(transport=httpx.MockTransport(handler)), min_interval=0, backoff=0),
+                                   memo=memo)
+
+
+NOW_LV = datetime(2026, 12, 22, 12, tzinfo=ROME)
+FUT = int(datetime(2026, 12, 30, tzinfo=ROME).timestamp() * 1000)
+PAST = int(datetime(2026, 12, 1, tzinfo=ROME).timestamp() * 1000)
+
+
+def test_lista_vuota_con_tre_eventi_noti_non_finiti_e_un_errore():
+    import httpx
+
+    from detailmemo import DetailMemo
+
+    a = _lista_vuota(DetailMemo(None), [FUT, FUT, FUT])
+    with pytest.raises(httpx.HTTPError, match="lista vuota ma 3 eventi noti non ancora finiti"):
+        list(a.events(None, NOW_LV, 60))
+
+
+@pytest.mark.parametrize("ends", [[FUT, PAST, PAST], [PAST, PAST, PAST], []])
+def test_lista_vuota_sotto_soglia_resta_zero_eventi(ends):
+    from detailmemo import DetailMemo
+
+    assert list(_lista_vuota(DetailMemo(None), ends).events(None, NOW_LV, 60)) == []  # Colleferro
+
+
+def test_lista_vuota_senza_memo_invariata(monkeypatch):
+    import detailmemo
+
+    monkeypatch.setattr(detailmemo, "shared", lambda cache_dir: None)  # nessuna memoria su disco
+    assert list(_lista_vuota(None, []).events(None, NOW_LV, 60)) == []
