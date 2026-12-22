@@ -145,7 +145,7 @@ Il tipo è `Event` in `web/src/lib/event.ts`. I campi modificabili da form sono 
 | `cityAlt` | stringa, 0-80 | nome nell'altra lingua dei comuni bilingui (Bozen, Aoste) |
 | `longRunning` | booleano | dura più di 14 giorni (`LONG_RUNNING_DAYS`). `fromData` lo ricalcola dalle date |
 | `createdAt`, `updatedAt` | intero, ms | scritti dall'importer e da `saveEvent`. `createdAt` si conserva negli aggiornamenti |
-| `infoUrl` | testo, link http(s), max 500 | sito dell'organizzatore (#74), scritto solo dall'adapter Open Data Hub da `ContactInfos.Url` (it, de, en). Assente, mai vuoto, se la fonte non lo dà: così il `contentHash` degli altri eventi non cambia. Regole: `optUrl`, come `ticketUrl`. `fromData` lo filtra con `safeUrl`, la scheda evento lo mostra come «Sito dell'organizzatore» (link in uscita, `rel="noopener noreferrer nofollow"`), `saveEvent` lo conserva. Nei bundle sta in coda a `FIELDS` |
+| `infoUrl` | testo, link http(s), max 500 | sito dell'organizzatore (#74), scritto solo dall'adapter Open Data Hub da `ContactInfos.Url` (it, de, en). Assente, mai vuoto, se la fonte non lo dà: così il `contentHash` degli altri eventi non cambia. Regole: `optUrl`, come `ticketUrl`. `fromData` lo filtra con `safeUrl`, la scheda evento lo mostra come «Sito dell'organizzatore» (link in uscita, `rel="noopener noreferrer nofollow"`), `saveEvent` lo conserva. Nei bundle sta in `FIELDS` prima di `source` e `sourceUrl` |
 
 ### Campi scritti solo dall'importer
 
@@ -315,28 +315,29 @@ Limiti noti:
 
 ## Bundle, coverage e versione
 
-I bundle sono liste di eventi già pronte. Il Worker legge un documento per cella o città invece di una query. Li scrive `tools/importer/bundles.py`, e `web/src/lib/server/bundles.ts` li interpreta. `FIELDS` deve essere identico nei due file (lo controlla `tests/test_bundles.py`).
+I bundle sono liste di eventi già pronte. Il Worker legge un documento per cella o città invece di una query. Li scrivono `tools/importer/bundles.py` e, nel job `cleanup`, `weekend.py` e `sitemap.py`; `web/src/lib/server/bundles.ts` li interpreta. `FIELDS` deve essere identico nei due file (lo controlla `tests/test_bundles.py`).
 
 ### Nomi
 
 | Nome | Contenuto | Usato da |
 |---|---|---|
-| `g_<geohash4>` | eventi non finiti di una cella di circa 39×20 km | home, mappa, `/api/events` |
+| `g_<geohash4>` | eventi non finiti di una cella di circa 28×19-20 km alle latitudini italiane | home, mappa, `/api/events` |
 | `c_<citySlug>` | eventi non finiti di una città | `/citta/<slug>`, `/api/citta/<slug>` |
-| `sitemap` | i 500 eventi che finiscono prima | `upcomingEvents` |
+| `sitemap` | i 500 eventi che finiscono prima | `upcomingEvents` (`/sitemap.xml`, solo se manca `sm_index`) |
 | `weekend` | candidati di «Questo weekend» | home senza luogo |
-| `coverage` | copertura di tutte le regioni, più `version` | ogni pagina, ricerca del luogo |
+| `coverage` | copertura di tutte le regioni, più `version` | home, città, regione, ricerca del luogo, `/api/events` (per raggio), `/api/citta`, `/api/places`, `/sitemap.xml` senza `sm_index` |
 | `sm_index`, `sm_luoghi`, `sm_eventi_<n>` | pagine della sitemap in XML con il segnaposto `{{BASE}}` | `/sitemap.xml` e le sue pagine |
 
 ### Formato
 
-- I bundle scritti da `write_bucket` (`g_`, `c_`, `sitemap`, `coverage`, `weekend`) sono `{json, hash, parts, n, updatedAt}`. `json` è un testo JSON. Nei bundle degli eventi è una lista di righe, ognuna con i valori di `FIELDS` nell'ordine: `id`, `title`, `startTime`, `endTime`, `category`, `priceType`, `venueName`, `address`, `locality`, `city`, `citySlug`, `cityAlt`, `province`, `region`, `lat`, `lng`, `imageUrl`, `tags`, `longRunning`, `approxLocation`, `imageMiniUrl`, `imagePreviewUrl`. Nelle pagine della sitemap `json` contiene l'XML.
+- I bundle scritti da `write_bucket` (`g_`, `c_`, `sitemap`, `coverage`, `weekend`) sono `{json, hash, parts, n, updatedAt}`. `json` è un testo JSON. Nei bundle degli eventi è una lista di righe, ognuna con i valori di `FIELDS` nell'ordine: `id`, `title`, `startTime`, `endTime`, `category`, `priceType`, `venueName`, `address`, `locality`, `city`, `citySlug`, `cityAlt`, `province`, `region`, `lat`, `lng`, `imageUrl`, `tags`, `longRunning`, `approxLocation`, `imageMiniUrl`, `imagePreviewUrl`, `infoUrl`, `source`, `sourceUrl`. Le pagine della sitemap (`sitemap.py`) hanno gli stessi campi del documento, con `parts` 1 e `n` il numero di `<loc>`; `json` contiene l'XML.
 - I nuovi campi si aggiungono in coda: le righe già scritte sono più corte e il Worker le legge lo stesso, con i campi vuoti (`rowToEvent`).
 - `tags` contiene solo `kids` e `family` (`KIDS_TAGS` in `bundles.py`): gli altri tag, per esempio `offsale`, stanno solo nel documento in `events`.
+- Link mancanti: con `source` vuoto o riga corta (scritta prima di `source`) il Worker segna `sourceUnknown` e il pannello mostra «vedi pagina completa». Con `sourceUrl` vuoto o scartato (non `http(s)`) si legge «Redazione di Eventi Vicini», o «Segnalato da un utente e approvato dalla redazione» per `source` `user`, senza link; per `user` il link deve essere `https`. Senza `infoUrl` manca il sito dell'organizzatore. `ticketUrl`, la descrizione e il tag `offsale` non sono nel bundle: la scheda sovrapposta, che usa la riga della lista, non li mostra (la pagina dell'evento legge il documento in `events`).
 - Oltre 700.000 byte di JSON il bundle continua in `<nome>~1`, `<nome>~2` e così via. La testa dichiara `parts`. Il Worker concatena le parti e, se ne manca una, marca la lista come incompleta e non la memorizza.
 - `hash` è lo SHA-1 troncato del contenuto: un bundle si riscrive solo se l'hash cambia.
 - Ordine di scrittura di un bundle: prima le parti `~k`, poi la testa, per ultime le cancellazioni delle parti in più. Chi legge la testa trova sempre le sue parti.
-- Il bundle `coverage` ha in più `version`: i millisecondi dell'ultimo giro. `updatedAt` cambia solo quando cambia il contenuto, mentre `version` cambia a ogni giro, anche con la copertura identica (in quel caso `bump_version` scrive solo `version`). Il suo `json` è la lista delle regioni con `slug`, `name` e `comuni`. Sopra 900.000 byte non si scrive e la webapp usa i documenti `coverage/{regione}`.
+- Il bundle `coverage` ha in più `version`: i millisecondi dell'ultimo giro. `updatedAt` cambia solo quando cambia il contenuto, mentre `version` cambia a ogni giro, anche con la copertura identica (in quel caso `bump_version` scrive solo `version`). Il suo `json` è la lista delle regioni con `slug`, `name` e `comuni`. Sopra 900.000 byte non si scrive: resta il bundle precedente e `version` non cambia; la webapp usa i documenti `coverage/{regione}` solo se il bundle non è mai esistito.
 - Un evento è nel bundle `g_` della cella dei primi 4 caratteri del suo `geohash` e nel bundle `c_` del suo `citySlug`. Un evento che cambia cella resta anche nella vecchia fino alla fine (la webapp deduplica per id).
 
 ### Come la versione invalida la cache
@@ -363,8 +364,6 @@ flowchart LR
 ## Da verificare
 
 - **`users.city`**: il profilo nasce con `city` vuota e `web/src/routes/account/+page.svelte` la salva (`city.trim().slice(0, 80)`). Non ho trovato dove la webapp la usi dopo.
-- **Contenuto di `weekend`**: ho verificato il nome, la scrittura (`weekend.write`, nel job `cleanup`) e l'uso, ma non il formato esatto delle righe oltre al fatto che usano `FIELDS`.
-- **Formato delle pagine della sitemap**: `json` contiene l'XML secondo `firestore.ts` (`sitemapDoc`). Non ho riletto `sitemap.py` per confermare `parts` e `n` su quei documenti.
 - **Segnaposto di `importState`**: i campi `{token, savedAt}` vengono dal commento di `manifest.py`. Non ho letto come il segnaposto sia fatto.
 - **`stats` e l'admin**: `listStats` in `admin.ts` interroga `where('month', 'in', …)` dal browser. Le regole danno la lettura all'admin, ma non ho verificato che serva un indice.
 - **Comune per `eventSource`**: il nome «Comune di X» si ricava dall'host con `comune\.([a-z-]+)\.`. Per gli altri host (`example.it`) si mostra l'host. Non ho verificato quanti host attivi ricadano nel secondo caso.
