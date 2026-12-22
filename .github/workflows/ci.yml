@@ -66,3 +66,29 @@ jobs:
           java-version: 21
       - run: npm ci
       - run: npm test
+
+  # Budget di letture Firestore per rotta, sull'emulatore (#135). Lo script usa firebase-tools di firebase/.
+  reads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          check-latest: true
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            firebase/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm ci
+        working-directory: firebase
+      - run: npm run test:reads
