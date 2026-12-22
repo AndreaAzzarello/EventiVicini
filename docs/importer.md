@@ -297,7 +297,20 @@ Limiti della sospensione:
 
 - ERT, Calabria Straordinaria, Firenze open data e Ticketmaster sono fonti definite nel codice: `--sospendi` non le ferma.
 - Vale per comune, non per sito: se più comuni condividono un sito (Caines e Rifiano) vanno sospesi insieme.
-- Ferma la lettura, non toglie gli eventi già pubblicati.
+- Ferma la lettura, non toglie gli eventi già pubblicati: vedi sotto.
+
+**Rimozione degli eventi pubblicati** (`rimuovi_fonte.py`, su richiesta del titolare). Ordine obbligato:
+
+1. `python activate.py --sospendi <nome> --motivo "..."`, poi `python build_source_licenses.py`; se la fonte è in `sources/mac-mini.txt`, toglila a mano.
+2. Porta il registro su `main` (l'import legge i CSV da lì) e controlla che nessun import sia in corso: lavorano sugli stessi bundle (#170).
+3. `python rimuovi_fonte.py <nome>` elenca gli eventi senza scrivere; `--apply` li rimuove. Servono le credenziali del service account anche per il solo elenco.
+4. Lancia «Import eventi» per la regione: aggiorna la copertura e le parti della sitemap in cache. Finché non è passato, il job `cleanup` può rimettere gli eventi in sitemap e «weekend».
+
+Cosa fa `--apply`: mette `removedAt` agli eventi `scraper` con `sourceUrl` sul sito della fonte, li toglie dai bundle, da `weekend` e dalle pagine `sm_*`, poi aggiorna la `version`. Gli eventi `manual` e `user` e quelli di altri siti (anche doppioni da fonti regionali) si elencano soltanto. Il nome è il comune o il codice ISTAT; `--apply` richiede lo stato `sospeso` e, se il sito è condiviso, tutte le righe che lo usano sospese.
+
+Un documento assente, con una parte mancante o illeggibile non si riscrive né si cancella (per `sm_*` non si tocca nessuna pagina): lo script esce con 1 e lo nomina. Si rilancia; se l'errore resta, import di tutte le regioni da Actions e poi di nuovo lo script. Un `g_`, `c_` o `sitemap` illeggibile (JSON rotto) va prima eliminato dalla console Firebase, perché l'import si fermerebbe nel leggerlo.
+
+Limiti: pagine e liste si aggiornano entro circa 1 ora, la sitemap entro 12; un evento che ha cambiato cella può restare nel vecchio bundle fino alla fine; dopo `--riprendi` il primo import va lanciato con `reconcile`, altrimenti gli eventi restano nascosti fino a 8 giorni. Costo: circa una lettura per evento della fonte e del comune, più qualche decina; una scrittura per evento, più qualche decina.
 
 ### Ricontrollo settimanale: `recheck-sources.yml`
 

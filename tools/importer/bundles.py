@@ -114,6 +114,16 @@ def rows_of(bundle: dict | None) -> list[list]:
     return [r for p in (bundle["json"] if bundle else []) for r in json.loads(p)]
 
 
+def intact(bundle: dict) -> bool:
+    """False se manca una parte `~k` (read la dà come vuota), il contenuto non corrisponde all'hash della testa o non è JSON."""
+    if digest(bundle["json"]) != bundle["hash"]:
+        return False
+    try:
+        return all(isinstance(r, list) and len(r) > 3 for r in rows_of(bundle))
+    except (ValueError, TypeError):
+        return False
+
+
 def write_bucket(db, ops: list, name: str, parts: list[str], prev: dict | None, now_ms: int, extra: dict | None = None) -> int:
     """Accoda il gruppo di scritture di un bundle se è cambiato; restituisce quante operazioni.
 
@@ -160,11 +170,14 @@ def commit(db, groups: list) -> None:
     flush()
 
 
-def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budget: int) -> dict:
+def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budget: int,
+                 strict: bool = False) -> dict:
     """Aggiorna i bundle delle celle, delle città e della sitemap.
 
     upserts: eventi (campi del documento + id) da inserire o aggiornare; removed: eventi nascosti (id e, se noti,
     geohash/citySlug). Restituisce le letture e le scritture fatte.
+    strict (rimuovi_fonte.py, solo rimozioni): un bundle non integro non si scrive né si cancella e finisce in `skipped`,
+    come quelli fuori budget; uno assente non si crea (ma `sitemap` assente è in `skipped`).
     """
     up: dict[str, dict[str, list]] = defaultdict(dict)  # bucket → id → riga
     gone: dict[str, set[str]] = defaultdict(set)
@@ -180,6 +193,10 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
     names = sorted(set(up) | set(gone))
     prev, reads = read(db, names)
     ops: list = []
+    skipped: list[str] = []
+    if strict:
+        skipped = [n for n in names if (not intact(prev[n]) if n in prev else n == "sitemap")]
+        names = [n for n in names if n in prev and n not in skipped]
     planned: list[tuple[str, list[str], dict | None]] = []
     for name in names:
         rows = {r[0]: r for r in rows_of(prev.get(name)) if r[3] >= now_ms and r[0] not in gone[name]}
@@ -196,12 +213,13 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
         cost = write_bucket(db, probe, name, parts, old, now_ms)
         if writes + cost > budget:
             log.warning("Bundle %s non scritto: budget di scritture esaurito (%d)", name, budget)
+            skipped.append(name)
             continue
         ops += probe
         writes += cost
     commit(db, ops)
     log.info("Bundle: %d da aggiornare, %d scritture, %d letture", len(planned), writes, reads)
-    return {"reads": reads, "writes": writes}
+    return {"reads": reads, "writes": writes} | ({"skipped": skipped} if strict else {})
 
 
 def write_coverage(db, docs: dict[str, dict], now_ms: int) -> dict:

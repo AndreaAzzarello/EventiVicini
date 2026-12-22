@@ -25,6 +25,8 @@ Procedimento manuale, quello che oggi è vero:
 4. **Limite noto**: l'import quotidiano legge di nuovo le fonti e può ricreare l'evento. Dopo ogni import si ricontrolla e, se è ricomparso, si elimina di nuovo, finché non sarà chiusa la issue «Rimozione persistente: esclusione dall'import e dai bundle».
 5. Si risponde a chi ha scritto, confermando la rimozione.
 
+Se la richiesta riguarda **tutti gli eventi di una fonte** (per esempio un Comune), si sospende la fonte e si usa `tools/importer/rimuovi_fonte.py`: procedura in [importer.md](importer.md). Così l'import non li ripubblica.
+
 Non si copiano email o dati del richiedente in issue, PR o file del repository.
 
 ## Segnalazioni di contenuti illegali, falsi o con dati personali
