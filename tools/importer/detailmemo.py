@@ -18,6 +18,7 @@ import os
 import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from mapping import ROME
 
@@ -83,6 +84,11 @@ class DetailMemo:
         with self._lock:
             v = self.details.get(url)
             return v[0] if v else None
+
+    def pending(self, host: str, now_ms: int) -> int:
+        """Dettagli noti dello stesso host con fine >= now_ms (non ancora finiti); le pagine senza data valida non contano."""
+        with self._lock:
+            return sum(1 for u, v in self.details.items() if v[0] is not None and v[0] >= now_ms and urlsplit(u).netloc == host)
 
     def record(self, url: str, end_ms: int | None, today: date) -> None:
         with self._lock:

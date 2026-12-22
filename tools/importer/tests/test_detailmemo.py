@@ -118,3 +118,15 @@ def test_workflow_salva_httpcache_per_regione_con_chiave_nuova_a_ogni_run():
     assert "key: importer-${{ matrix.region }}-${{ github.run_id }}" in s            # una chiave per regione, nuova a ogni run
     assert "restore-keys: importer-${{ matrix.region }}-" in s                       # ripristina la più recente della regione
     assert "tools/importer/geocache.json" in s and "tools/importer/manifests" in s   # elenco dei percorsi invariato (vedi commento nel workflow)
+
+
+def test_pending_conta_solo_host_uguale_e_non_finiti():
+    m = DetailMemo(None)
+    now = ms(TODAY)
+    m.record("https://a.it/eventi/1", now + 1000, TODAY)    # futuro
+    m.record("https://a.it/eventi/2", now, TODAY)           # fine == now: conta
+    m.record("https://a.it/eventi/3", now - 1, TODAY)       # finito
+    m.record("https://a.it/eventi/4", None, TODAY)          # senza data valida
+    m.record("https://b.it/eventi/5", now + 1000, TODAY)    # altro host
+    assert m.pending("a.it", now) == 2
+    assert m.pending("c.it", now) == 0

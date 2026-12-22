@@ -33,6 +33,7 @@ from .base import RowSource
 log = logging.getLogger("importer")
 
 MAX_DETAILS = 40  # dettagli scaricati per comune a ogni import
+PENDING_MIN = 3  # lista vuota con almeno tanti dettagli noti non ancora finiti sull'host: errore (view vuota, 22/12), non «0 eventi»
 TAIL_PER_DAY = 5  # dettagli mai letti oltre le prime MAX_DETAILS posizioni (coda della sitemap) esplorati al giorno per fonte (#81)
 ARCHIVE_RE = re.compile(r"/(?:archivio(?:-eventi)?|index\.html?)/?$", re.I)
 SUMMARY_LINKS = 6  # link ad altri eventi, senza data strutturata: la pagina è un riepilogo
@@ -449,6 +450,10 @@ class DesignComuniHtmlAdapter(RowSource):
             # evento ora) si completa dalla sitemap, che non va rimandata (#81).
             for u in self._sitemap_urls(f, path, memo if found else None, now.astimezone(ROME).date()):
                 found.setdefault(u)
+        if listing and not found and memo is not None:  # lista vuota ma la memoria conosce eventi non finiti: view vuota, non «0 eventi»
+            n = memo.pending(urlsplit(listing).netloc, int(now.timestamp() * 1000))
+            if n >= PENDING_MIN:
+                raise httpx.HTTPError(f"lista vuota ma {n} eventi noti non ancora finiti: {listing}")
         return list(found), dated, paged
 
     def _follow_pager(self, f: Fetcher, pager: "AspnetPager", url: str, today: date, found: dict[str, None], dated: set[str]) -> None:
