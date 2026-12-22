@@ -134,7 +134,8 @@ const ROUTES: { label: string; run: Run; maxReads: number; maxRequests: number; 
 
 describe.skipIf(!HOST)('letture per rotta (emulatore)', () => {
 	beforeAll(() => {
-		execFileSync('node', ['scripts/seed-emulator.mjs'], { env: process.env, stdio: 'ignore' });
+		// svelte.config.js mette in process.env il progetto di wrangler.toml (senza .env, come in CI): il seed deve scrivere in quello letto dal test.
+		execFileSync('node', ['scripts/seed-emulator.mjs'], { env: { ...process.env, PUBLIC_FIREBASE_PROJECT_ID: 'demo-eventi' }, stdio: 'ignore' });
 		const real = globalThis.fetch;
 		vi.stubGlobal('fetch', async (url: string, init?: { body?: string }) => {
 			const res = await real(url, init as RequestInit);
