@@ -1,4 +1,6 @@
 // Segnalazioni di contenuti (DSA, art. 16). Regole e limiti: firebase/firestore.rules, collezione `reports`.
+import { errorMessage, isVerifyError } from './errors';
+import { dayNum } from './favLimits';
 import { session } from './session.svelte';
 import { KEYS, readJson, writeJson } from './storage';
 
@@ -33,16 +35,46 @@ export function validateReport(r: ReportInput): string | null {
 export const alreadyReported = (eventId: string) => readJson<string[]>(KEYS.reported, []).includes(eventId);
 const remember = (eventId: string) => writeJson(KEYS.reported, [...new Set([...readJson<string[]>(KEYS.reported, []), eventId])].slice(-200));
 
+/** Come nelle regole: l'id è AAAAMMGG_0…199 (giorno UTC), quindi al massimo 200 segnalazioni al giorno in tutto. */
+const SLOTS_PER_DAY = 200;
+
+/** Id da provare in ordine: 5 posti a caso di oggi, poi ieri e domani per un orologio sfasato a cavallo di mezzanotte. */
+export const reportIds = (now: number, random = Math.random) =>
+	[0, 0, 0, 0, 0, -1, 1].map((d) => `${dayNum(now + d * 86_400_000)}_${Math.floor(random() * SLOTS_PER_DAY)}`);
+
+const isDenied = (e: unknown) => (e as { code?: string } | null)?.code === 'permission-denied';
+
+/** `permission-denied` arriva dal tetto giornaliero, da App Check o da un evento rimosso: il testo vale per tutti. */
+export function reportErrorMessage(e: unknown): string {
+	return errorMessage(
+		e,
+		isDenied(e)
+			? 'In questo momento il modulo non riesce a ricevere la segnalazione: non dipende da ciò che hai scritto. Scrivici all’indirizzo qui sotto.'
+			: 'Non sono riuscito a inviare la segnalazione. Riprova tra poco, oppure scrivici all’indirizzo qui sotto.'
+	);
+}
+
 export async function sendReport(r: ReportInput): Promise<void> {
 	const { fs, db } = await session.start();
-	await fs.addDoc(fs.collection(db, 'reports'), {
+	const data = {
 		eventId: r.eventId,
 		reason: r.reason,
 		text: r.text.trim(),
 		email: r.email.trim(),
 		status: 'open',
 		createdAt: fs.serverTimestamp()
-	});
+	};
+	const ids = reportIds(Date.now());
+	for (let i = 0; ; i++) {
+		try {
+			// Un posto già occupato sarebbe un update, che le regole negano: si prova il successivo.
+			await fs.setDoc(fs.doc(db, 'reports', ids[i]), data);
+			break;
+		} catch (e) {
+			// Con la verifica del browser fallita ogni tentativo sarebbe negato: ci si ferma al primo.
+			if (!isDenied(e) || isVerifyError(e) || i === ids.length - 1) throw e;
+		}
+	}
 	remember(r.eventId);
 }
 

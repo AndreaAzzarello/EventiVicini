@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import type { PageProps } from './$types';
 	import { goto } from '$app/navigation';
 	import {
 		authMessage,
 		completeEmailLink,
 		deleteAccountAndData,
+		deleteMessage,
 		isEmailLink,
 		needsRecentLogin,
 		reauthWithGoogle,
@@ -25,6 +27,8 @@
 	import { STATUS_LABEL, mySubmissions, withdraw, type Submission } from '$lib/submissions';
 	import { errorMessage } from '$lib/errors';
 	import { toast } from '$lib/toast.svelte';
+
+	let { data }: PageProps = $props();
 
 	let name = $state('');
 	let city = $state('');
@@ -136,7 +140,7 @@
 			toast('Account e dati eliminati. Ci mancherai!');
 			await goto('/');
 		} catch (e) {
-			deleteError = authMessage(e);
+			deleteError = deleteMessage(e, data.contact);
 		} finally {
 			deleting = false;
 		}

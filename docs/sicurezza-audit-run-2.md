@@ -27,7 +27,7 @@ Esecuzioni del run-2:
 |---|---|---|
 | 1. Quota di lettura tramite il Worker | **mitigato, aperto nel complesso** | Ogni richiesta ha un tetto di letture e le risposte stanno in cache, ma chi varia le chiavi a ogni richiesta aggira la cache. Il rate limit richiede un dominio proprio |
 | 2. Lettura diretta con la chiave web | **risolto per le letture** | Le regole negano elenchi, query di gruppo e documenti altrui, provato sull'emulatore |
-| 3. Scritture abusive | **mitigato per utente, aperto nel complesso** | Tetti per account (200 preferiti, 100 modifiche al giorno, 5 proposte in attesa) e App Check in enforcement; nessun limite di ritmo complessivo su segnalazioni anonime, proposte e profilo. Il riuso del token App Check non è verificabile in locale |
+| 3. Scritture abusive | **mitigato, residuo accettato** | Tetti per account (200 preferiti, 100 modifiche al giorno, 5 proposte in attesa), App Check in enforcement e 200 segnalazioni al giorno in tutto (22 dicembre 2026). Proposte e profilo senza limite di ritmo. Il riuso del token App Check non è verificabile in locale |
 
 #7 resta aperta: gli esiti 1 e 3 hanno punti aperti.
 
@@ -52,6 +52,12 @@ Esecuzioni del run-2:
 **Perché non è «risolto».** La cache protegge dalle richieste ripetute, non da chi cambia chiave a ogni richiesta. Calcolo (non misura): con 25 id nuovi per richiesta, circa 2.000 richieste bastano a esaurire le 50.000 letture giornaliere del piano Spark. Per il dettaglio evento con id nuovi serve una richiesta per ogni lettura. Il tetto per richiesta lo limita, non lo elimina.
 
 **Fuori ambito.** Un rate limit su `/api/*` e `/eventi/*` richiede un dominio proprio sulla zona Cloudflare (non c'è su `pages.dev`): è già tra i punti aperti di #7. Issue proposta: «Amplificazione delle letture con id casuali».
+
+**Aggiornamento del 22 dicembre 2026 (#134): rischio accettato, nessun codice.**
+- Caso peggiore: `/api/events` a 100 km con coordinate sempre diverse costa circa 85 letture a richiesta, quindi circa 600 richieste esauriscono le 50.000 del giorno (calcolo, non misura). Con 25 id nuovi ne servono circa 2.000.
+- A quota esaurita restano servite le copie in cache (memoria dell'isolate e Cache API, per data center) fino a 2 giorni; il resto va in errore fino al reset. La quota è la stessa dell'importer.
+- Scartati: binding `ratelimits` (non è tra quelli supportati da Pages), Worker separato, tetto in memoria (vale per isolate, non ferma l'abuso).
+- Si riapre se c'è un dominio proprio (rate limit di Cloudflare) oppure se la console Firebase mostra letture anomale.
 
 ## Esito 2: lettura diretta di Firestore con la chiave web pubblica
 
@@ -99,6 +105,16 @@ Esecuzioni del run-2:
 
 **Perché «mitigato per utente, aperto nel complesso».** I tetti sono per account e non esiste un tetto di ritmo complessivo su segnalazioni anonime, ciclo proposta e ritiro e modifiche del profilo. Issue proposta: «Limiti di frequenza su segnalazioni anonime e ciclo delle proposte». Le correzioni vanno trattate in una issue a parte: questo run non tocca le regole.
 
+**Aggiornamento del 22 dicembre 2026 (#136): link via email mantenuto, limite accettato.**
+- Con 5 email al giorno (documentazione, non verificato in produzione), a tetto raggiunto non si entra con il link fino al giorno dopo; resta Google.
+- Vale anche per «Elimina account e dati»: chi è entrato via email e non ha un accesso recente non riceve il link di conferma. Il messaggio dice di riprovare il giorno dopo o di chiedere la cancellazione all'email di contatto.
+- Si riapre se gli utenti segnalano errori di quota.
+
+**Aggiornamento del 22 dicembre 2026 (#133).**
+- Segnalazioni anonime: al massimo 200 al giorno in tutto (id `AAAAMMGG_0…199`, regole). Chi abusa può riempire i posti fino a mezzanotte UTC; resta l'email di contatto. Restano le letture di `exists()` su eventi inesistenti con posti liberi.
+- Ciclo proposta e ritiro e modifiche del profilo: **residuo accettato**, richiedono un account che si può disabilitare. La quota di scrittura quindi non è protetta del tutto.
+- Prove sull'emulatore: `audit-run2.test.js` e `rules.test.js`.
+
 ## Limiti dichiarati: che cosa non è verificabile senza produzione
 
 - **App Check**: l'emulatore Firestore non applica App Check. L'enforcement reale e lo scambio con Google si vedono solo con le metriche della console in produzione.
@@ -114,6 +130,6 @@ Esecuzioni del run-2:
 
 ## Voci aperte dopo il run-2
 
-1. Amplificazione delle letture con id casuali (esito 1): issue da creare.
-2. Frequenza di segnalazioni anonime, ciclo proposta e ritiro, modifiche del profilo (esito 3): issue da creare.
+1. Amplificazione delle letture con id casuali (esito 1): #134, rischio accettato il 22 dicembre 2026.
+2. Frequenza di segnalazioni anonime, ciclo proposta e ritiro, modifiche del profilo (esito 3): #133, tetto sulle segnalazioni; il resto accettato il 22 dicembre 2026.
 3. `test:reads` fuori dalla CI (esito 1).

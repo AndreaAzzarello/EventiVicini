@@ -13,7 +13,7 @@ Le collezioni Firestore del progetto `appeventi-1e860`, i campi di ciascuna, chi
 |---|---|---|---|
 | `events` | SHA-1 di `sourceUrl` (importer, 20 caratteri) o id automatico | importer; admin dal browser | Worker; admin |
 | `submissions` | automatico | utente (crea e ritira); admin (decide) | autore; admin |
-| `reports` | automatico | chiunque (crea); admin (decide) | admin |
+| `reports` | `AAAAMMGG_0…199` (giorno UTC) | chiunque (crea); admin (decide) | admin |
 | `users/{uid}` | uid di Firebase Auth | proprietario; admin solo `pendingCount` | proprietario |
 | `users/{uid}/favorites/{eventId}` | id dell'evento | proprietario | proprietario |
 | `limits/{uid}` | uid | proprietario | proprietario |
@@ -220,6 +220,8 @@ Le fonti regionali con nome e licenza fissi in `eventSource` sono Open Data Hub 
 | `eventId` | stringa | solo se approvata: l'evento creato, che deve esistere nello stesso batch |
 
 ### `reports`
+
+L'id è `AAAAMMGG_n` con `n` da 0 a 199 (giorno UTC): un id usato non si riscrive, quindi al massimo 200 segnalazioni al giorno.
 
 | Campo | Tipo | Note |
 |---|---|---|
