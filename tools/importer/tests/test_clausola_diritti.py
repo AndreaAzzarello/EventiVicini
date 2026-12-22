@@ -82,7 +82,7 @@ def test_non_lucro_del_soggetto_o_uso_commerciale_ammesso_non_e_una_restrizione(
 
 def test_licenses_non_riscrive_le_righe_attive_e_manuali(monkeypatch, tmp_path):
     base = {c: "" for c in COLUMNS} | {"sito": "https://x.it", "cms": "design_comuni_html", "licenza": "CC-BY-4.0", "note": "prima"}
-    rows = [base | {"comune": s, "stato": s} for s in ("attivo", "manuale", "candidato")]
+    rows = [base | {"comune": s, "stato": s} for s in ("attivo", "manuale", "sospeso", "candidato")]
     prima = [dict(r) for r in rows]
     visti = []
 
@@ -96,4 +96,26 @@ def test_licenses_non_riscrive_le_righe_attive_e_manuali(monkeypatch, tmp_path):
     monkeypatch.setattr(licenses, "analyze", analyze)
     assert licenses.main(["--cms", "design_comuni_html", "--out", str(tmp_path / "r.md")]) == 0
     assert sorted(visti) == ["attivo", "candidato", "manuale"]
-    assert rows[:2] == prima[:2] and "conflitto" in rows[2]["note"]
+    assert rows[:3] == prima[:3] and "conflitto" in rows[3]["note"]
+
+
+def test_licenses_legge_una_sospesa_solo_se_nominata_e_non_la_scrive(monkeypatch, tmp_path):
+    base = {c: "" for c in COLUMNS} | {"sito": "https://x.it", "cms": "plone", "note": "prima] conflitto", "stato": "sospeso"}
+    rows = [base | {"comune": "Modena"}]  # è in EXTRA: senza filtro sarebbe letta di default
+    prima = [dict(r) for r in rows]
+    letti = []
+
+    def analyze(_, r):
+        letti.append(r["comune"])
+        return {"comune": r["comune"], "cms": r["cms"], "pagina": "https://x.it/note", "frase": "I contenuti sono CC-BY 4.0",
+                "classe": "contenuti", "conflitto": False, "robots_api": "si", "robots_eventi": "si", "errore": ""}
+
+    monkeypatch.setattr(licenses, "read_rows", lambda: rows)
+    monkeypatch.setattr(licenses, "write_rows", lambda r: None)
+    monkeypatch.setattr(licenses, "analyze", analyze)
+    out = ["--out", str(tmp_path / "r.md")]
+    for argv in ([], ["--cms", "plone"], ["--conflitto"]):
+        assert licenses.main(argv + out) == 0
+    assert letti == []
+    assert licenses.main(["--comune", "Modena"] + out) == 0
+    assert letti == ["Modena"] and rows == prima

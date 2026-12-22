@@ -6,7 +6,8 @@ Uso:  python licenses.py                    # tutti i 27, scrive reports/licenze
 Per ogni sito cerca nella home (anche nel piè di pagina) e nei percorsi tipici le pagine "Note legali",
 "Termini d'uso", "Licenza", "Privacy", ne estrae la frase testuale sulla licenza e dice se riguarda i
 contenuti o solo il tema/software. Rispetta robots.txt (protego), 1 richiesta/s per host, UA del registro.
-Non cambia MAI la colonna `stato`; nelle righe `attivo` e `manuale` non scrive nemmeno `licenza` e `note`.
+Non cambia MAI la colonna `stato`; nelle righe `attivo`, `manuale` e `sospeso` non scrive nemmeno `licenza` e `note`.
+Il sito di una riga `sospeso` si legge solo se il comune è nominato con --comune.
 """
 
 from __future__ import annotations
@@ -248,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     rows = read_rows()
     only = {c.lower() for c in args.comune} if args.comune else None
     regions = {slugify(x) for x in args.regione or []}
-    todo = [r for r in rows if r["sito"] and (not regions or slugify(r["regione"]) in regions) and (r["comune"].lower() in only if only else
+    todo = [r for r in rows if r["sito"] and (only or r["stato"] != "sospeso") and (not regions or slugify(r["regione"]) in regions) and (r["comune"].lower() in only if only else
                                               (r["stato"] != "attivo" and "] conflitto" in r["note"]) if args.conflitto else                                              r["cms"] == args.cms if args.cms else
                                               r["stato"] == "candidato" or r["comune"].lower() in EXTRA)]
     with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=True) as client:

@@ -65,6 +65,7 @@ def render(rows: list[dict], est: dict[str, tuple[int | None, str]]) -> str:
             *[f"| {v or '(non riconosciuto)'} | {n} |" for v, n in Counter(r["fornitore"] for r in html).most_common()], ""]
     out += ["## Stato del registro", "", *[f"- {k}: {v}" for k, v in Counter(r["stato"] for r in rows).most_common()], ""]
     if est:
+        html = [r for r in html if r["stato"] != "sospeso"]  # non stimate: niente raccomandazione
         recs = {r["comune"]: recommend(r, est[r["comune"]][0]) for r in html if r["comune"] in est}
         out += ["## Raccomandazioni per i comuni design_comuni_html", "",
                 "- " + ", ".join(f"{k}: {v}" for k, v in Counter(x[0] for x in recs.values()).most_common()),
@@ -90,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
     rows = read_rows()
     est: dict[str, tuple[int | None, str]] = {}
     if not args.no_estimate:
-        todo = [r for r in rows if r["cms"] == "design_comuni_html" and r["sito"]]
+        todo = [r for r in rows if r["cms"] == "design_comuni_html" and r["sito"] and r["stato"] != "sospeso"]
         now = datetime.now(timezone.utc)
         with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=30, follow_redirects=True) as client, \
                 ThreadPoolExecutor(args.workers) as pool:

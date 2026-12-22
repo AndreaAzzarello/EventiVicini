@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from datetime import date  # noqa: E402
 
-from activate import check, declassa, judge, note_with_reason, select, sospendi, summary_md  # noqa: E402
+from activate import check, declassa, judge, note_with_reason, riprendi, select, sospendi, summary_md  # noqa: E402
 from registry import COLUMNS  # noqa: E402
 
 NOW = 1_800_000_000_000
@@ -175,7 +175,7 @@ def test_sospendi_scrive_il_motivo_e_il_ricontrollo_non_la_riprende():
     rows = [row(comune="Lecco", stato="attivo", licenza="non-chiara"), row(comune="Como", stato="attivo")]
     como = dict(rows[1])
     assert [r["comune"] for r in sospendi(rows, ["lecco"], "clausola non commerciale", OGGI)] == ["Lecco"]
-    assert rows[0]["stato"] == "da_verificare" and rows[0]["licenza"] == "non-chiara" and rows[1] == como
+    assert rows[0]["stato"] == "sospeso" and rows[0]["licenza"] == "non-chiara" and rows[1] == como
     assert rows[0]["note"].startswith("attivazione: clausola non commerciale (sospesa 2026-12-21) | licenza[attivare]")
     assert select(rows, None, "nessun evento futuro valido") == []
 
@@ -200,6 +200,90 @@ def test_main_sospendi(monkeypatch):
         with pytest.raises(SystemExit):
             activate.main(argv)
     assert activate.main(["--sospendi", "lecco", "--motivo", "m", "--dry-run"]) == 0 and scritte == []
+
+
+@pytest.mark.parametrize("motivo", ["richiesta del titolare", "dry-run: nessun evento futuro valido"])
+def test_ccby_sospesa_resta_fuori_da_ogni_selezione(motivo):
+    rows = [row(comune="Lecco", stato="attivo")]
+    sospendi(rows, ["lecco"], motivo, OGGI)
+    assert check(rows[0]) is None  # la licenza non la blocca: la blocca solo lo stato
+    for regions, only in ((None, ""), ({"lombardia"}, ""), (None, "nessun evento futuro valido")):
+        assert select(rows, regions, only) == []
+
+
+@pytest.mark.parametrize("argv", [["--tutte"], ["--regione", "lombardia"],
+                                  ["--tutte", "--only-reason", "nessun evento futuro valido"]])
+def test_main_non_riattiva_una_sospesa(monkeypatch, tmp_path, argv):
+    import activate
+
+    rows = [row(comune="Lecco", stato="attivo")]
+    sospendi(rows, ["lecco"], "dry-run: nessun evento futuro valido", OGGI)  # il motivo peggiore: lo riconosce --only-reason
+    prima = dict(rows[0])
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(activate, "HERE", tmp_path)
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "write_rows", lambda r: None)
+    monkeypatch.setattr(activate, "fetch_events", lambda *a: ([], None))  # se venisse selezionata tornerebbe attiva
+    monkeypatch.setattr(activate, "judge", lambda *a: None)
+    assert activate.main(argv) == 0 and rows[0] == prima
+
+
+@pytest.mark.parametrize("stato", ["da_verificare", "candidato", "sospeso"])
+def test_sospendi_vale_anche_per_le_non_attive(stato):
+    rows = [row(comune="Lecco", stato=stato, note="attivazione: vecchio motivo | licenza[attivare]: x")]
+    sospendi(rows, ["lecco"], "nuovo", OGGI)
+    assert rows[0]["stato"] == "sospeso"
+    assert rows[0]["note"] == "attivazione: nuovo (sospesa 2026-12-21) | licenza[attivare]: x"
+
+
+@pytest.mark.parametrize("stato", ["escluso", "manuale"])
+def test_sospendi_rifiuta_escluse_e_manuali(stato):
+    rows = [row(comune="Lecco", stato="attivo"), row(comune="Como", stato=stato)]
+    prima = [dict(r) for r in rows]
+    with pytest.raises(ValueError, match="como"):
+        sospendi(rows, ["lecco", "como"], "m", OGGI)
+    assert rows == prima
+
+
+def test_sospendi_omonimi_per_codice_istat():
+    rows = [row(comune="Livo", stato="attivo", regione="Lombardia", codice_istat="001"),
+            row(comune="Livo", stato="da_verificare", regione="Trentino-Alto Adige", codice_istat="002")]
+    with pytest.raises(ValueError, match="ambiguo.*001.*002"):
+        sospendi(rows, ["livo"], "m", OGGI)
+    sospendi(rows, ["002"], "m", OGGI)
+    assert [r["stato"] for r in rows] == ["attivo", "sospeso"]
+
+
+@pytest.mark.parametrize("nota", ["licenza[attivare]: x", ""])
+def test_riprendi_torna_da_verificare_senza_motivo(nota):
+    rows = [row(comune="Lecco", stato="attivo", note=nota)]
+    sospendi(rows, ["lecco"], "m", OGGI)
+    assert [r["comune"] for r in riprendi(rows, ["lecco"])] == ["Lecco"]
+    assert rows[0]["stato"] == "da_verificare" and rows[0]["note"] == nota
+    assert select(rows, None) == rows
+
+
+def test_riprendi_solo_le_sospese_tutto_o_niente():
+    rows = [row(comune="Lecco", stato="sospeso"), row(comune="Como", stato="escluso")]
+    prima = [dict(r) for r in rows]
+    with pytest.raises(ValueError, match="como: sconosciuto o non sospeso"):
+        riprendi(rows, ["lecco", "como"])
+    assert rows == prima
+
+
+def test_main_riprendi(monkeypatch):
+    import activate
+
+    rows = [row(comune="Lecco", stato="sospeso")]
+    scritte = []
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "write_rows", lambda r: scritte.append(r))
+    for altro in (["--tutte"], ["--declassa", "lecco"], ["--sospendi", "lecco", "--motivo", "m"]):
+        with pytest.raises(SystemExit):
+            activate.main(["--riprendi", "lecco", *altro])
+    assert activate.main(["--riprendi", "lecco", "--dry-run"]) == 0 and scritte == []
+    rows[0]["stato"] = "sospeso"  # il dry-run lavora sulle righe in memoria
+    assert activate.main(["--riprendi", "lecco"]) == 0 and scritte[0][0]["stato"] == "da_verificare"
 
 
 def test_check_vale_anche_dopo_un_primo_passaggio_con_il_motivo_nelle_note():

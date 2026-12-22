@@ -7,13 +7,16 @@
   d) il dry-run del comune produce almeno 1 evento futuro valido: titolo, date e coordinate dentro la provincia
      (se la fonte non dà le coordinate vale il centro del comune, geocodificato una volta e tenuto in cache).
 
-Tutte le altre restano "da_verificare" con il motivo in `note` ("attivazione: …"). Le righe "manuale", "escluso"
-e quelle già "attivo" non si toccano; fanno eccezione solo --declassa e --sospendi, espliciti, che riportano "attivo" a "da_verificare".
+Tutte le altre restano "da_verificare" con il motivo in `note` ("attivazione: …"). Le righe "manuale", "escluso",
+"sospeso" e quelle già "attivo" non si toccano; fanno eccezione solo i comandi per nome: --declassa (attivo →
+da_verificare), --sospendi (→ sospeso) e --riprendi (sospeso → da_verificare).
 
 Uso:  python activate.py --regione lombardia [--dry-run] [--workers 8]
       python activate.py --tutte --only-reason "nessun evento futuro valido"   # ricontrollo settimanale
       python activate.py --declassa nome[,nome] [--dry-run]   # fonti attive senza eventi da 4 settimane (riepilogo dell'import)
       python activate.py --sospendi nome[,nome] --motivo "..." [--dry-run]   # licenza o richiesta del titolare
+      python activate.py --riprendi nome[,nome] [--dry-run]   # annulla una sospensione
+Per --declassa, --sospendi e --riprendi il nome è il comune (slug) o il codice ISTAT.
 """
 
 from __future__ import annotations
@@ -42,7 +45,7 @@ TODO = {"da_verificare", "candidato"}
 HORIZON_DAYS = 45  # solo per l'attivazione dei comuni (prova di una fonte); l'import vero usa run.py --horizon-days (60)
 HERE = Path(__file__).parent
 NOTE_TAG = re.compile(r"^licenza\[([a-z]+)\]( conflitto)?")
-REASON = re.compile(r"^attivazione: [^|]*\| ?")
+REASON = re.compile(r"^attivazione: [^|]*(\| ?|$)")
 OPEN_CONTENT = re.compile(r"CC0|CC-BY(-\d\.\d)?")  # fullmatch: niente -SA, -NC, -ND, IODL
 
 
@@ -94,8 +97,8 @@ def fetch_events(row: dict, client: httpx.Client, now: datetime) -> tuple[list[d
 
 
 def select(rows: list[dict], regions: set[str] | None, only_reason: str = "") -> list[dict]:
-    """Solo da_verificare e candidato delle regioni indicate (None = tutte): manuale, escluso e attivo non si toccano mai
-    (solo `--declassa`, esplicito e per nome, porta una riga attivo a da_verificare: vedi `declassa`).
+    """Solo da_verificare e candidato delle regioni indicate (None = tutte): manuale, escluso, attivo e sospeso non si
+    toccano mai.
 
     only_reason: solo le righe respinte l'ultima volta con questo motivo di dry-run (ricontrollo periodico)."""
     prefix = f"attivazione: dry-run: {only_reason}" if only_reason else ""
@@ -125,28 +128,45 @@ def note_with_reason(row: dict, reason: str | None) -> str:
     return note if reason is None else f"attivazione: {reason} | {note}".rstrip(" |")
 
 
-def _attiva(rows: list[dict], name: str) -> tuple[dict | None, str]:
-    """La riga attivo del comune `name` (slug), oppure None con il motivo del rifiuto."""
-    hits = [r for r in rows if r["stato"] == "attivo" and slugify(r["comune"]) == name]
+def _riga(rows: list[dict], name: str, stati: tuple[str, ...]) -> tuple[dict | None, str]:
+    """La riga del comune `name` (slug o codice ISTAT) in uno degli `stati`, oppure None con il motivo del rifiuto."""
+    hits = [r for r in rows if r["stato"] in stati and name in (slugify(r["comune"]), r["codice_istat"])]
     if not hits:
-        return None, f"{name}: sconosciuto o non attivo"
+        return None, f"{name}: sconosciuto o non {' o '.join(stati)}"
     if len(hits) > 1:
-        return None, f"{name}: ambiguo, regioni {', '.join(sorted({r['regione'] for r in hits}))}"
+        where = ", ".join(sorted(f"{r['regione']} {r['codice_istat']}".strip() for r in hits))
+        return None, f"{name}: ambiguo, usa il codice ISTAT ({where})"
     return hits[0], ""
 
 
-def sospendi(rows: list[dict], names: list[str], motivo: str, today: date) -> list[dict]:
-    """Porta da attivo a da_verificare, con un motivo scritto a mano (licenza, richiesta del titolare): il ricontrollo
-    settimanale non le riprende. La colonna `licenza` non cambia. Tutto o niente, come declassa."""
-    if not motivo.strip() or "|" in motivo:
-        raise ValueError("serve un motivo, senza «|»")
-    found = [_attiva(rows, n) for n in names]
+def _righe(rows: list[dict], names: list[str], stati: tuple[str, ...]) -> list[dict]:
+    """Come `_riga` per più nomi, tutto o niente."""
+    found = [_riga(rows, n, stati) for n in names]
     if refused := [why for r, why in found if r is None]:
         raise ValueError("; ".join(refused))
-    for r, _ in found:
-        r["stato"] = "da_verificare"
-        r["note"] = note_with_reason(r, f"{motivo.strip()} (sospesa {today.isoformat()})")
     return [r for r, _ in found]
+
+
+def sospendi(rows: list[dict], names: list[str], motivo: str, today: date) -> list[dict]:
+    """Porta a sospeso, con un motivo scritto a mano (licenza, richiesta del titolare): nessuno script automatico tocca
+    più la riga. La colonna `licenza` non cambia. Tutto o niente. `escluso` e `manuale` sono rifiutate: `riprendi` le
+    riporterebbe a da_verificare."""
+    if not motivo.strip() or "|" in motivo:
+        raise ValueError("serve un motivo, senza «|»")
+    found = _righe(rows, names, ("attivo", "da_verificare", "candidato", "sospeso"))
+    for r in found:
+        r["stato"] = "sospeso"
+        r["note"] = note_with_reason(r, f"{motivo.strip()} (sospesa {today.isoformat()})")
+    return found
+
+
+def riprendi(rows: list[dict], names: list[str]) -> list[dict]:
+    """Annulla una sospensione: sospeso → da_verificare senza il motivo, mai direttamente attivo. Tutto o niente."""
+    found = _righe(rows, names, ("sospeso",))
+    for r in found:
+        r["stato"] = "da_verificare"
+        r["note"] = note_with_reason(r, None)
+    return found
 
 
 def declassa(rows: list[dict], names: list[str], today: date) -> list[dict]:
@@ -157,7 +177,7 @@ def declassa(rows: list[dict], names: list[str], today: date) -> list[dict]:
     found: list[dict] = []
     refused: list[str] = []
     for name in names:
-        hit, why = _attiva(rows, name)
+        hit, why = _riga(rows, name, ("attivo",))
         if hit is None:
             refused.append(why)
         elif (why := check(hit)) is not None:
@@ -180,8 +200,9 @@ def main(argv: list[str] | None = None) -> int:
                    help='solo le righe respinte con questo motivo di dry-run, per esempio "nessun evento futuro valido"')
     p.add_argument("--declassa", default="",
                    help="nome[,nome]: porta le righe attivo indicate a da_verificare (solo registro, nessuna richiesta di rete)")
-    p.add_argument("--sospendi", default="", help="nome[,nome]: come --declassa, ma con --motivo e senza ricontrollo automatico")
+    p.add_argument("--sospendi", default="", help="nome[,nome]: porta a sospeso (da attivo, da_verificare, candidato o sospeso); richiede --motivo")
     p.add_argument("--motivo", default="", help="motivo della sospensione, scritto nelle note")
+    p.add_argument("--riprendi", default="", help="nome[,nome]: annulla una sospensione (sospeso -> da_verificare)")
     p.add_argument("--dry-run", action="store_true", help="stampa l'esito senza scrivere i CSV")
     p.add_argument("--workers", type=int, default=8, help="comuni in parallelo (1 richiesta/s per host)")
     args = p.parse_args(argv)
@@ -190,18 +211,20 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.motivo and not args.sospendi:
         p.error("--motivo vale solo con --sospendi")
-    if args.declassa or args.sospendi:
-        if args.regione or args.tutte or args.only_reason or (args.declassa and args.sospendi):
-            p.error("--declassa e --sospendi non si combinano tra loro né con --regione, --tutte e --only-reason")
+    if per_nome := [v for v in (args.declassa, args.sospendi, args.riprendi) if v]:
+        if args.regione or args.tutte or args.only_reason or len(per_nome) > 1:
+            p.error("--declassa, --sospendi e --riprendi non si combinano tra loro né con --regione, --tutte e --only-reason")
         rows = read_rows()
-        names = [n.strip() for n in (args.declassa or args.sospendi).split(",") if n.strip()]
+        names = [n.strip() for n in per_nome[0].split(",") if n.strip()]
+        prima = {id(r): r["stato"] for r in rows}
         try:
             done = (sospendi(rows, names, args.motivo, date.today()) if args.sospendi
+                    else riprendi(rows, names) if args.riprendi
                     else declassa(rows, names, date.today()))
         except ValueError as e:
             p.error(f"nessuna riga modificata. {e}")
         for r in done:
-            print(f"{r['comune']} ({r['regione']}): attivo -> da_verificare")
+            print(f"{r['comune']} ({r['regione']}): {prima[id(r)]} -> {r['stato']}")
         if not args.dry_run:
             write_rows(rows)
             print("Ora rigenera la tabella licenze: python build_source_licenses.py")

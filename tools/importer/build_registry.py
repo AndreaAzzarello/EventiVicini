@@ -2,7 +2,7 @@
 
 Uso:  python build_registry.py --regione Lombardia    # ripetibile
       python build_registry.py --tutte                # tutte le regioni italiane
-Le righe già nel CSV con stato attivo/manuale non vengono toccate; le altre aggiornano solo
+Le righe già nel CSV con stato attivo/manuale/sospeso non vengono toccate; le altre aggiornano solo
 regione, provincia, comune e sito. I comuni nuovi entrano come da_verificare.
 Dati: ISTAT "Elenco dei comuni italiani" (CC BY 4.0) · IndicePA "Amministrazioni" (CC-BY 4.0).
 """

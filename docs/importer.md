@@ -216,6 +216,7 @@ Stati (colonna `stato`):
 | `escluso` | robots.txt vieta l'accesso, oppure la licenza è restrittiva (NC/ND, riservata). |
 | `attivo` | l'importer legge questa fonte. Lo imposta `activate.py` con la regola automatica (vedi sotto) o tu a mano. |
 | `manuale` | gestita a mano. Gli script automatici non la toccano mai. |
+| `sospeso` | fermata per licenza o richiesta del titolare. Gli script automatici non la toccano e non ne leggono il sito; solo `activate.py --riprendi` la riapre. |
 
 Stato al momento della stesura (da `comuni.csv`, 330 comuni): 4 `attivo` (Formigine, Mirandola, Modena, Sassuolo, tutti Plone), 23 `candidato`, 274 `da_verificare`, 29 `escluso`. Per CMS: 52 `plone`, 21 `wordpress-dci`, 237 `altro`, 20 `irraggiungibile`.
 
@@ -224,13 +225,13 @@ Stato al momento della stesura (da `comuni.csv`, 330 comuni): 4 `attivo` (Formig
 - comuni da ISTAT, "Elenco dei comuni italiani" (CC BY 4.0);
 - siti istituzionali da IndicePA, "Amministrazioni" (CC-BY 4.0).
 
-Si indica `--regione <nome>` (ripetibile) oppure `--tutte`; senza argomenti dà errore. Le righe `attivo` e `manuale` non vengono toccate. Le altre aggiornano regione, provincia, comune e sito. I comuni nuovi entrano come `da_verificare`. Se il sito cambia, il rilevamento precedente viene azzerato.
+Si indica `--regione <nome>` (ripetibile) oppure `--tutte`; senza argomenti dà errore. Le righe `attivo`, `manuale` e `sospeso` non vengono toccate. Le altre aggiornano regione, provincia, comune e sito. I comuni nuovi entrano come `da_verificare`. Se il sito cambia, il rilevamento precedente viene azzerato.
 
 **Siti alternativi: `siti_alternativi.csv`** (in `tools/importer/`, non in `sources/`: `read_rows()` e gli altri script leggono ogni `*.csv` di quella cartella). Per i comuni il cui sito in IndicePA non risponde, è sbagliato o manca, ma di cui si è trovato il dominio giusto. Colonne: `codice_istat;comune;sito;verifica` (separatore `;`, UTF-8). `verifica` dice come si è controllato: codice fiscale dell'ente trovato nella home e uguale a quello di IndicePA, e la data.
 
 - `build_registry.merge` usa il sito alternativo **prima** di quello di IndicePA, quindi un giro di `build_registry.py` non rimette il sito vecchio. Se il sito della riga è già quello alternativo, i campi rilevati restano.
 - `detect_cms.py` lo applica alle sole righe selezionate da `--regione` o `--comune`. Il sito cambiato azzera cms, fornitore, pagina eventi, licenza e robots, e lo stato torna `da_verificare`: la riga entra quindi nel giro senza `--force`. In `note` resta il sito precedente, finché `detect_cms` non scrive le sue note.
-- Le righe `attivo` e `manuale` non si toccano (per quelle c'è `fix_rows.py`).
+- Le righe `attivo`, `manuale` e `sospeso` non si toccano (per le attive c'è `fix_rows.py`).
 - Come aggiungere una riga: trova il dominio, controlla che nella home ci sia il codice fiscale dell'ente (IndicePA, colonna `cf`), controlla licenza e robots come per ogni fonte, poi scrivi la riga e lancia `detect_cms.py --regione X --comune Y`. Mai domini non verificati: un nome simile non basta (omonimie, comuni fusi).
 
 **`detect_cms.py`** visita i siti del registro:
@@ -239,7 +240,7 @@ Si indica `--regione <nome>` (ripetibile) oppure `--tutte`; senza argomenti dà 
 - Al massimo 1 richiesta al secondo per sito. User-Agent identificativo (`EventiVicini-importer/1.0`).
 - Riconosce il CMS: `plone` (design-comuni-plone), `wordpress-dci` (design-comuni-italia o design-comuni-wordpress), `design_comuni_html` (modello Design Comuni dai marcatori dell'HTML, senza API) oppure `altro`.
 - Cerca la pagina eventi e la pagina delle note legali, e ricava la licenza dal loro testo (o dal piè di pagina, come ripiego).
-- Non tocca mai le righe `attivo` o `manuale`. Non attiva nessuna fonte: al massimo propone `candidato`.
+- Non tocca mai le righe `attivo`, `manuale` o `sospeso`. Non attiva nessuna fonte: al massimo propone `candidato`.
 
 ```powershell
 cd tools\importer
@@ -261,7 +262,7 @@ Genera `web/src/lib/data/comuni.json` (tutti i comuni: nome, nome nell'altra lin
 
 ### Licenze: `licenses.py`
 
-`python licenses.py` verifica la licenza dei contenuti dei siti candidati (più Modena, Formigine, Sassuolo e Mirandola). Cerca le pagine di note legali e privacy, estrae la frase sulla licenza e scrive `reports/licenze_er.md`. Legge il `robots.txt` con `protego`, con 1 richiesta al secondo per sito. Aggiorna le colonne `licenza` e `note` dei CSV, mai `stato`; non riscrive le righe `attivo` e `manuale`; `--no-csv` non tocca i CSV. `--regione` limita a una regione. La nota comincia con `licenza[attivare|da|escludere]` (la raccomandazione) e, se il sito contiene "esclusiva proprietà", "tutti i diritti riservati" o un riuso limitato ai fini non di lucro (solo in italiano), con `conflitto`: `activate.py` legge questi marcatori. Le etichette `CC-BY-NC` e `CC-BY-ND` sono distinte. Le licenze "non chiara" o "non trovata" vanno lette a mano. Per tutti i comuni con un CMS: `python licenses.py --cms design_comuni_html --out reports/licenze_design_comuni.md` (non solo i candidati).
+`python licenses.py` verifica la licenza dei contenuti dei siti candidati (più Modena, Formigine, Sassuolo e Mirandola). Cerca le pagine di note legali e privacy, estrae la frase sulla licenza e scrive `reports/licenze_er.md`. Legge il `robots.txt` con `protego`, con 1 richiesta al secondo per sito. Aggiorna le colonne `licenza` e `note` dei CSV, mai `stato`; non riscrive le righe `attivo`, `manuale` e `sospeso`; una riga `sospeso` si legge in rete solo se nominata con `--comune`; `--no-csv` non tocca i CSV. `--regione` limita a una regione. La nota comincia con `licenza[attivare|da|escludere]` (la raccomandazione) e, se il sito contiene "esclusiva proprietà", "tutti i diritti riservati" o un riuso limitato ai fini non di lucro (solo in italiano), con `conflitto`: `activate.py` legge questi marcatori. Le etichette `CC-BY-NC` e `CC-BY-ND` sono distinte. Le licenze "non chiara" o "non trovata" vanno lette a mano. Per tutti i comuni con un CMS: `python licenses.py --cms design_comuni_html --out reports/licenze_design_comuni.md` (non solo i candidati).
 
 ### Licenza nel dettaglio: `build_source_licenses.py`
 
@@ -269,7 +270,7 @@ Il dettaglio dell'evento nomina la licenza (obbligo CC-BY) leggendo l'host del `
 
 ### Attivazione automatica: `activate.py`
 
-Regola approvata, applicata a tutte le righe `da_verificare` e `candidato` (mai a `manuale`, `escluso` e `attivo`; unica eccezione `--declassa`, vedi sotto). Una riga diventa `attivo` **solo se**:
+Regola approvata, applicata a tutte le righe `da_verificare` e `candidato` (mai a `manuale`, `escluso`, `attivo` e `sospeso`; per nome ci sono `--declassa`, `--sospendi` e `--riprendi`, vedi sotto). Una riga diventa `attivo` **solo se**:
 
 - a) esiste un adapter per il suo CMS (`plone`, `wordpress-dci`, `design_comuni_html`);
 - b) `licenses.py` ha trovato la licenza dei **contenuti** (formula AGID sulle note legali): CC0 o CC-BY, senza NC, ND, SA, "esclusiva proprietà" o "tutti i diritti riservati";
@@ -288,7 +289,15 @@ python activate.py --regione lombardia
 
 **Declassamento esplicito** (`--declassa nome[,nome]`, nome = comune in minuscolo con trattini): porta le righe `attivo` indicate a `da_verificare` con la nota `attivazione: dry-run: nessun evento futuro valido (declassata AAAA-MM-GG) | …`, che il ricontrollo settimanale riconosce e riattiva quando tornano eventi. Solo registro: nessuna richiesta di rete; non si combina con `--regione`, `--tutte`, `--only-reason`; `--dry-run` stampa senza scrivere. **Tutto o niente**: se un nome è sconosciuto, non attivo, ambiguo (stesso comune in più regioni) o la riga non passa `check` (per esempio attivata a mano, senza `licenza[attivare]`: non tornerebbe attiva da sola) l'errore elenca tutti i rifiutati con il motivo e non scrive nulla. Dopo il declassamento: `python build_source_licenses.py` (parità tabella-CSV).
 
-**Sospensione** (`--sospendi nome[,nome] --motivo "..."`): per licenza o richiesta del titolare. Porta le righe `attivo` a `da_verificare` con la nota `attivazione: <motivo> (sospesa AAAA-MM-GG) | …`; il ricontrollo settimanale non le riprende e la colonna `licenza` non cambia. Stesse regole di `--declassa` (tutto o niente, `--dry-run`, nessuna rete); il motivo è obbligatorio e senza `|`. Dopo: `python build_source_licenses.py`.
+**Sospensione** (`--sospendi nome[,nome] --motivo "..."`): per licenza o richiesta del titolare. Porta le righe `attivo`, `da_verificare`, `candidato` o `sospeso` (per correggere il motivo) allo stato `sospeso` con la nota `attivazione: <motivo> (sospesa AAAA-MM-GG) | …`; la colonna `licenza` non cambia. `escluso` e `manuale` sono rifiutate. Il nome è il comune o il codice ISTAT (necessario per gli omonimi). Tutto o niente, `--dry-run`, nessuna rete; il motivo è obbligatorio e senza `|`. Dopo: `python build_source_licenses.py`. Se la fonte è in `sources/mac-mini.txt`, toglila a mano.
+
+**Ripresa** (`--riprendi nome[,nome]`): da `sospeso` a `da_verificare`, mai direttamente `attivo`, e toglie il motivo. Poi `python licenses.py --comune "Nome" --out reports/licenze_nome.md` per rileggere le note legali e `python activate.py --regione <regione>` (prima con `--dry-run`; valuta tutta la regione).
+
+Limiti della sospensione:
+
+- ERT, Calabria Straordinaria, Firenze open data e Ticketmaster sono fonti definite nel codice: `--sospendi` non le ferma.
+- Vale per comune, non per sito: se più comuni condividono un sito (Caines e Rifiano) vanno sospesi insieme.
+- Ferma la lettura, non toglie gli eventi già pubblicati.
 
 ### Ricontrollo settimanale: `recheck-sources.yml`
 
