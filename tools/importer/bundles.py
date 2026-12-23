@@ -278,7 +278,10 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
         else:
             quiet[why].append(name)
     for why, ns in quiet.items():
-        log.warning("%d bundle non scritti (%s): %s%s", len(ns), why, ", ".join(ns[:10]), "…" if len(ns) > 10 else "")
+        line = f"{len(ns)} bundle non scritti ({why}): {', '.join(ns[:10])}{'…' if len(ns) > 10 else ''}"
+        log.warning("%s", line)
+        if why == "budget di scritture esaurito":  # il tetto del job è stretto: si deve vedere in Actions (#172)
+            print(f"::warning title=Bundle non aggiornato::{line}", flush=True)
     log.info("Bundle: %d da aggiornare, %d scritture, %d letture", updated, writes, reads)
     return {"reads": reads, "writes": writes} | ({"skipped": skipped} if strict else {})
 

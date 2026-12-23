@@ -1313,6 +1313,9 @@ def _main(argv: list[str] | None = None) -> int:
                           manifest_dir=HERE / "manifests", reconcile=args.reconcile, with_bundles=True, still_online=checker)
     except QuotaExceeded as e:
         log.error("%s", e)
+        slugs = sorted(regions_run)
+        print(f"::error title=Import: tetto di quota::{', '.join(slugs)}: {e}. Può ripetersi ai prossimi import: controlla la causa e le "
+              f"letture e scritture di oggi, poi lancio manuale con regione={slugs[0]} (un job solo ha tutto il budget)", flush=True)
         return 2
     if checker is not None:
         log_mac_verdicts(checker, len(mac_results), mac_shared)

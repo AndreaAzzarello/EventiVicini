@@ -464,3 +464,9 @@ def test_scritture_esaurite_con_rimozioni_avviso_col_nome(capsys):
     bundles.write_events(db, [], GONE, NOW, 0)
     out = capsys.readouterr().out
     assert all(f"::warning title=Bundle non aggiornato::{n}:" in out for n in ("g_u0qa", "c_modena", "sitemap"))
+
+
+def test_scritture_esaurite_senza_rimozioni_un_solo_avviso(capsys):
+    bundles.write_events(FakeFirestore(), [ev(1)], [], NOW, 0)
+    lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("::warning title=Bundle non aggiornato::")]
+    assert len(lines) == 1 and "budget di scritture esaurito" in lines[0] and "sitemap" in lines[0]

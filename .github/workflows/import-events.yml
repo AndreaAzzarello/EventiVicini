@@ -88,7 +88,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       include: ${{ steps.matrix.outputs.include }}
-      writes: ${{ steps.matrix.outputs.writes }}
       geocode: ${{ steps.matrix.outputs.geocode }}
     steps:
       - uses: actions/checkout@v5
@@ -103,7 +102,7 @@ jobs:
       - run: python -m pytest -q tests --deselect tests/test_source_licenses.py::test_il_file_del_web_coincide_con_i_csv
       # Regioni con almeno una fonte attiva e quote per job: le soglie giornaliere si dividono tra i job.
       # Ogni regione si riconcilia con Firestore in un giorno fisso della settimana (ci_report.reconcile_days).
-      # Eventi per regione dell'ultimo import (scritti dal job cleanup): fissano il minimo di letture di ogni job.
+      # Eventi per regione dell'ultimo import (scritti dal job cleanup): fissano il minimo di letture e il tetto di scritture di ogni job.
       - uses: actions/cache/restore@v5
         with:
           path: tools/importer/sizes.json
@@ -217,7 +216,7 @@ jobs:
         run: >
           python ci_report.py retry
           python run.py --regione ${{ matrix.region }}
-          --max-reads ${{ matrix.reads }} --max-writes ${{ needs.plan.outputs.writes }}
+          --max-reads ${{ matrix.reads }} --max-writes ${{ matrix.writes }}
           --max-geocode ${{ inputs.dry_run && 20 || needs.plan.outputs.geocode }}
           --stats-out stats-${{ matrix.region }}.json
           --sitemap-out sitemap-${{ matrix.region }}.json
