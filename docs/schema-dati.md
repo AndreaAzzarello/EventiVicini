@@ -328,7 +328,7 @@ I bundle sono liste di eventi già pronte. Il Worker legge un documento per cell
 | `sitemap` | i 500 eventi che finiscono prima | `upcomingEvents` (`/sitemap.xml`, solo se manca `sm_index`) |
 | `weekend` | candidati di «Questo weekend» | home senza luogo |
 | `coverage` | copertura di tutte le regioni, più `version` | home, città, regione, ricerca del luogo, `/api/events` (per raggio), `/api/citta`, `/api/places`, `/sitemap.xml` senza `sm_index` |
-| `sm_index`, `sm_luoghi`, `sm_eventi_<n>` | pagine della sitemap in XML con il segnaposto `{{BASE}}` | `/sitemap.xml` e le sue pagine |
+| `sm_index`, `sm_luoghi`, `sm_eventi_<n>` | pagine della sitemap in XML con il segnaposto `{{BASE}}`; `sm_luoghi` comprende le pagine taglio indicizzabili | `/sitemap.xml` e le sue pagine |
 
 ### Formato
 

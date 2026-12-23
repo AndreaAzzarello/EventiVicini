@@ -3,10 +3,15 @@
 import json
 import sys
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parents[1]))
+import bundles  # noqa: E402
 import sitemap  # noqa: E402
+from fake_firestore import FakeFirestore  # noqa: E402
 from geo import slugify  # noqa: E402
 
 NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
@@ -125,3 +130,69 @@ def test_write_solo_i_documenti_cambiati_e_pulizia_delle_pagine_in_piu():
     assert {w[1] for w in db.writes if w[0] == "set"} == {"sm_index"}  # le pagine 1 e 2 non cambiano
     assert ("delete", "sm_eventi_3") in db.writes and out2["writes"] == 2
     assert "sm_eventi_3" not in db.docs
+
+
+# --- pagine taglio (#21)
+
+PARITY = json.loads((Path(__file__).parents[3] / "docs" / "schema" / "parity.json").read_text(encoding="utf-8"))
+ms = lambda iso: int(datetime.fromisoformat(iso).timestamp() * 1000)  # noqa: E731
+
+
+def bundle_rows(groups):
+    out = []
+    for g in groups:
+        g = dict(g)
+        start = ms(g.pop("start"))
+        end = ms(g.pop("end")) if "end" in g else start + H
+        for _ in range(g.pop("count")):
+            i = f"e{len(out) + 1:04d}"
+            out.append(bundles.compact({"id": i, "title": f"Evento {i}", "city": "Modena", "citySlug": "modena", "priceType": "premium",
+                                        "category": "music", "tags": [], "startTime": start, "endTime": end} | g))
+    return out
+
+
+@pytest.mark.parametrize("case", PARITY["tagliCases"], ids=lambda c: c["name"])
+def test_tagli_coincidono_con_il_file_condiviso(case, tmp_path):
+    now = ms(case["now"])
+    cities = sitemap.city_rows({"modena": bundle_rows(case["events"])}, [{"citySlug": "modena"}])
+    sitemap.write_part(tmp_path / "sitemap-er.json", "er", [["e1", "x", "modena", now + H]], now, cities=cities)
+    docs = sitemap.build(sitemap.load_parts(tmp_path), [], now, sitemap.load_cities(tmp_path))
+    assert [u.split("/citta/modena/")[1] for u in locs(docs["sm_luoghi"]) if "/citta/modena/" in u] == case["expect"]
+
+
+FREE = [{"count": 3, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}, {"count": 3, "start": "2027-01-12T10:00:00+01:00"}]
+T = ms("2026-12-23T10:00:00+01:00")
+
+
+def test_citta_senza_eventi_nel_giro_escluse():
+    assert sitemap.city_rows({"modena": bundle_rows(FREE)}, [{"citySlug": "roma"}]) == {}
+
+
+def test_citta_omonime_unite_per_id_e_parti_vecchie_senza_campo(tmp_path):
+    rows = sitemap.city_rows({"castro": bundle_rows(FREE)}, [{"citySlug": "castro"}])["castro"]
+    sitemap.write_part(tmp_path / "sitemap-a.json", "a", [], T, cities={"castro": rows[:4]})
+    sitemap.write_part(tmp_path / "sitemap-b.json", "b", [], T, cities={"castro": rows[2:]})
+    sitemap.write_part(tmp_path / "sitemap-c.json", "c", [], T)  # scritta prima dei tagli
+    assert sorted(sitemap.load_cities(tmp_path)["castro"]) == sorted(rows)
+
+
+def test_sm_luoghi_troppo_grande_esce_senza_tagli(monkeypatch, capsys):
+    cities = sitemap.city_rows({"modena": bundle_rows(FREE)}, [{"citySlug": "modena"}])
+    parts = {"a": [["e1", "x", "modena", T + H]]}
+    assert "/citta/modena/gratis" in sitemap.build(parts, [], T, cities)["sm_luoghi"]
+    monkeypatch.setattr(sitemap, "MAX_PLACES", 10)
+    xml = sitemap.build(parts, [], T, cities)["sm_luoghi"]
+    assert "/citta/modena<" in xml and "/citta/modena/" not in xml
+    assert "::warning" in capsys.readouterr().out
+
+
+def test_bundle_citta_scritti_invariati_e_saltati():
+    events = [{"id": f"e{i}", "title": "x", "citySlug": "modena", "startTime": T, "endTime": T + H} for i in range(3)]
+    db = FakeFirestore()
+    written, same, skipped = {}, {}, {}
+    first = bundles.write_events(db, events, [], T, 100, cities=written)
+    again = bundles.write_events(db, events, [], T, 100, cities=same)
+    assert [r[0] for r in written["modena"]] == ["e0", "e1", "e2"] and same == written
+    assert again["reads"] == first["reads"] and again["writes"] == 0  # la cattura non legge né scrive
+    bundles.write_events(FakeFirestore(), events, [], T, 0, cities=skipped)
+    assert skipped == {}

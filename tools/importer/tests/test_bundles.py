@@ -100,7 +100,9 @@ def test_import_scrive_i_bundle_con_manuali_e_nasconde_gli_spariti():
     manual = {"events/m1": {"source": "manual", "title": "A mano", "startTime": NOW + DAY, "endTime": NOW + 2 * DAY,
                             "geohash": "u0qa3xyz", "citySlug": "modena", "importRegion": ""}}
     db = FakeFirestore(manual)
-    write([mk(1), mk(2)], now, {"www.comune.test.it"}, db=db, with_bundles=True)
+    cities = {}
+    write([mk(1), mk(2)], now, {"www.comune.test.it"}, db=db, with_bundles=True, cities=cities)
+    assert {r[0] for r in cities["modena"]} >= {"m1"}  # alla sitemap arrivano anche i manuali del bundle città
     assert {r[0] for r in stored(db, "g_u0qa")} == {"e1", "e2", "m1"}
     # e2 sparisce dalla fonte due volte di fila → nascosto anche dai bundle
     for _ in range(2):

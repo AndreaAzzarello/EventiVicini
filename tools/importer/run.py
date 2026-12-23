@@ -720,7 +720,7 @@ def from_manifest(db, coll, regions: set[str], now_ms: int, directory: Path):
 def write(events: list[dict], now: datetime, ok_hosts: set[str] | None = None, horizon_days: int = 60,
           regions: set[str] | None = None, db=None, max_writes: int = MAX_WRITES, max_reads: int = MAX_READS,
           excluded: set[str] = frozenset(), manifest_dir: Path | None = None, reconcile: bool = False,
-          with_bundles: bool = False, still_online=None) -> dict:
+          with_bundles: bool = False, still_online=None, cities: dict | None = None) -> dict:
     """Upsert incrementale. Il confronto parte dal manifest locale (manifest_dir) o, se manca/è vecchio/non coerente
     o con reconcile=True, da una lettura di proiezione degli eventi scraper delle regioni; poi si scrive solo ciò che è
     cambiato. Si ferma prima di scrivere se le quote stimate superano max_writes/max_reads; dopo, i bundle che non stanno
@@ -728,7 +728,7 @@ def write(events: list[dict], now: datetime, ok_hosts: set[str] | None = None, h
     Restituisce le statistiche (letti, scritti, invariati, nascosti, fonte del confronto)."""
     kw = dict(events=events, now=now, ok_hosts=ok_hosts, horizon_days=horizon_days, regions=regions, db=db,
               max_writes=max_writes, max_reads=max_reads, excluded=excluded, manifest_dir=manifest_dir,
-              with_bundles=with_bundles, still_online=still_online)
+              with_bundles=with_bundles, still_online=still_online, cities=cities)
     try:
         return _write(**kw, reconcile=reconcile)
     except Retry as r:
@@ -739,7 +739,7 @@ def write(events: list[dict], now: datetime, ok_hosts: set[str] | None = None, h
 
 
 def _write(events, now, ok_hosts, horizon_days, regions, db, max_writes, max_reads, excluded, manifest_dir,
-           reconcile, with_bundles, still_online=None) -> dict:
+           reconcile, with_bundles, still_online=None, cities=None) -> dict:
     from google.api_core.exceptions import NotFound
     from google.cloud.firestore_v1.base_query import FieldFilter
 
@@ -815,7 +815,7 @@ def _write(events, now, ok_hosts, horizon_days, regions, db, max_writes, max_rea
                 "docs": {i: d for i, d in scraper.items() if d.get("importRegion") == r}})
     hidden = sum(1 for f in plan["stale"].values() if "removedAt" in f)
     if with_bundles:
-        extra = write_bundles(db, coll, events, plan, known, now_ms, max_writes - n_writes, max_reads - reads)
+        extra = write_bundles(db, coll, events, plan, known, now_ms, max_writes - n_writes, max_reads - reads, cities)
         reads += extra["reads"]
         n_writes += extra["writes"]
     stats = {"reads": reads, "written": len(plan["write"]), "unchanged": plan["unchanged"],
@@ -828,7 +828,7 @@ def _write(events, now, ok_hosts, horizon_days, regions, db, max_writes, max_rea
 
 
 def write_bundles(db, coll, events: list[dict], plan: dict, known: dict[str, dict], now_ms: int, max_writes: int,
-                  max_reads: int) -> dict:
+                  max_reads: int, cities: dict | None = None) -> dict:
     """Bundle delle liste (bundles.py): gli eventi di questo giro più quelli manuali e degli utenti, che l'import non vede."""
     from google.cloud.firestore_v1.base_query import FieldFilter
 
@@ -841,7 +841,7 @@ def write_bundles(db, coll, events: list[dict], plan: dict, known: dict[str, dic
     admin = {i for i, d in known.items() if d.get("source") == "manual"} | set(manual)
     upserts = [ev for ev in events if ev["id"] not in admin] + [m for m in manual.values() if not m.get("removedAt")]
     removed = [{"id": i} | known.get(i, {}) for i, f in plan["stale"].items() if "removedAt" in f]
-    out = bundles.write_events(db, upserts, removed, now_ms, max_writes, max_reads=max_reads - reads)
+    out = bundles.write_events(db, upserts, removed, now_ms, max_writes, max_reads=max_reads - reads, cities=cities)
     return {"reads": reads + out["reads"], "writes": out["writes"]}
 
 
@@ -1297,6 +1297,7 @@ def _main(argv: list[str] | None = None) -> int:
     ok_hosts = set().union(*(source_hosts(SOURCES[n]) for n, st in stats.items() if st["error"] is None))
     collected = stats  # `write` restituisce le sue statistiche con lo stesso nome
     checker = None
+    cities: dict[str, list] = {}  # righe dei c_<slug>, per i tagli in sitemap
     try:
         with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=httpx.Timeout(30, connect=CONNECT_TIMEOUT),
                           follow_redirects=True) as live_client:
@@ -1310,7 +1311,8 @@ def _main(argv: list[str] | None = None) -> int:
                                       https_hosts=https_host_set(SOURCES))
             stats = write(events, now, ok_hosts, args.horizon_days, {slugify(SOURCES[n].region) for n in names},
                           max_writes=args.max_writes, max_reads=args.max_reads, excluded={x["id"] for x in excluded},
-                          manifest_dir=HERE / "manifests", reconcile=args.reconcile, with_bundles=True, still_online=checker)
+                          manifest_dir=HERE / "manifests", reconcile=args.reconcile, with_bundles=True, still_online=checker,
+                          cities=cities)
     except QuotaExceeded as e:
         log.error("%s", e)
         slugs = sorted(regions_run)
@@ -1350,7 +1352,7 @@ def _main(argv: list[str] | None = None) -> int:
 
         now_ms = int(now.timestamp() * 1000)
         sitemap.write_part(args.sitemap_out, "+".join(sorted(regions_run - set(held))), sitemap.part_rows(events, now_ms),
-                           now_ms, weekend=weekend.part_rows(events, now_ms))
+                           now_ms, weekend=weekend.part_rows(events, now_ms), cities=sitemap.city_rows(cities, events))
     if args.stats_out:
         args.stats_out.write_text(json.dumps(stats | {
             "region": "+".join(sorted({slugify(SOURCES[n].region) for n in names})), "events": len(events), "excluded": len(excluded),
