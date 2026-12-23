@@ -1,11 +1,8 @@
-import { romeParts, romeTime, sentence, shortDate, weekdayLong, windowRange, type DateWindow } from './dates';
+import { EVENING_HOUR, romeParts, romeTime, sentence, shortDate, weekdayLong, windowRange, type DateWindow } from './dates';
 import type { Event } from './event';
 
 export type SectionKey = string;
 export type Section = { key: SectionKey; title: string; events: Event[] };
-
-/** Dalle 18 in poi un evento di oggi è "stasera". */
-export const EVENING_HOUR = 18;
 
 /** Fino a questo numero di giorni un filtro di date raggruppa per giorno; oltre, per settimana. */
 export const MAX_DAY_GROUPS = 14;

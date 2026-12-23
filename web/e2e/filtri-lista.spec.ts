@@ -15,6 +15,7 @@ function dayPlus(n: number) {
 }
 
 const CASES: { name: string; query: string; chip?: string }[] = [
+	{ name: 'Stasera', query: 'quando=stasera', chip: 'Stasera' },
 	{ name: 'Domani', query: 'quando=domani', chip: 'Domani' },
 	{ name: 'Weekend', query: 'quando=weekend', chip: 'Weekend' },
 	{ name: 'Prossimi 7 giorni', query: 'quando=7giorni', chip: 'Prossimi 7 giorni' },
@@ -74,7 +75,8 @@ async function check(page: Page, c: { name: string; query: string }, mobile: boo
 	await expect(page.locator('.summary')).toContainText(total === 1 ? '1 evento' : new RegExp(`${total.toLocaleString('it-IT')} eventi`));
 	expect(heads.reduce((n, h) => n + h.count, 0)).toBe(total);
 	// 3. i titoli rispecchiano l'intervallo scelto, non il tempo da adesso
-	if (c.query.includes('quando=') || c.query.includes('dal=')) {
+	// «Stasera», come «Oggi», si raggruppa per tempo da adesso
+	if (c.query !== 'quando=stasera' && (c.query.includes('quando=') || c.query.includes('dal='))) {
 		for (const h of heads) {
 			expect(LEGACY, `titolo «${h.title}» con «${c.name}»`).not.toContain(h.title);
 			expect(h.title).toMatch(DAY_TITLE);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fromData } from './event';
 import { EMPTY_FILTER, applyFilter } from './filters';
 import { match } from '../params/taglio';
-import { TAGLI, extraParams, indexable, indexableTagli, keepsTaglio, nextWeekend, taglioDescription, withTaglio } from './tagli';
+import { TAGLI, extraParams, indexable, indexableTagli, keepsTaglio, nextWeekend, shareText, taglioDescription, withTaglio } from './tagli';
 import { weekendLabel } from './server/tagli';
 
 const ms = (iso: string) => Date.parse(iso);
@@ -67,5 +67,17 @@ describe('tagli', () => {
 		expect(taglioDescription('gratis', [a, b, c], 'Modena (MO)')).toBe(`3 eventi gratuiti a Modena (MO): ${a.title}, ${b.title}.`);
 		expect(taglioDescription('bambini', [a], 'Modena')).toBe(`Un evento per bambini a Modena: ${a.title}.`);
 		expect(taglioDescription('bambini', [], 'Modena')).toBe('Nessun evento per bambini a Modena: guarda gli altri eventi in programma.');
+	});
+});
+
+describe('testo di «Condividi»', () => {
+	const text = (over: Partial<typeof EMPTY_FILTER>) => shareText({ ...EMPTY_FILTER, ...over }, 'Modena');
+	it('filtri attivi a parole', () => {
+		expect(text({})).toBe('Eventi a Modena');
+		expect(shareText(withTaglio({ ...EMPTY_FILTER, kids: true }, 'weekend'), 'Modena')).toBe('Weekend con bambini a Modena');
+		expect(text({ free: true })).toBe('Eventi gratis a Modena');
+		expect(text({ when: 'tonight', free: true })).toBe('Stasera gratis a Modena');
+		expect(text({ when: 'range', from: '2026-11-14' })).toBe('Eventi a Modena, 14 nov');
+		expect(text({ when: 'range', from: '2026-11-14', to: '2026-11-16', category: 'music', q: 'jazz' })).toBe('Eventi a Modena dal 14 nov al 16 nov · Musica');
 	});
 });

@@ -18,12 +18,12 @@
 	import Ticket from '@lucide/svelte/icons/ticket';
 	import { CATEGORIES, PRICE_TYPES, cityPath, eventPath, eventSource, hostLabel, type Event, isForKids, runningLabel, ticketLabel, ticketsOffSale, ticketVendor } from '$lib/event';
 	import { fmtNum } from '$lib/format';
-	import { distanceKm, type ChosenPlace } from '$lib/geo';
+	import { distanceKm, hasCoords, type ChosenPlace } from '$lib/geo';
 	import { imageFallback } from '$lib/imageFallback';
 	import { imageSources } from '$lib/images';
 	import { buildIcs } from '$lib/ics';
+	import { shareLink } from '$lib/share';
 	import { KEYS, readJson } from '$lib/storage';
-	import { toast } from '$lib/toast.svelte';
 
 	let { event: e, contact, variant = 'page' }: { event: Event; contact: string; variant?: 'page' | 'panel' } = $props();
 	const panel = $derived(variant === 'panel');
@@ -59,7 +59,7 @@
 		void e.id;
 		heroBroken = false;
 	});
-	const km = $derived(origin ? distanceKm(origin, e) : null);
+	const km = $derived(origin && hasCoords(e) ? distanceKm(origin, e) : null);
 	const away = $derived(
 		km == null || !origin
 			? ''
@@ -74,22 +74,7 @@
 		setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 	}
 
-	async function share() {
-		if (navigator.share) {
-			try {
-				await navigator.share({ title: e.title, text: formatWhen(e.startTime, e.endTime), url });
-			} catch {
-				// condivisione annullata dall'utente
-			}
-			return;
-		}
-		try {
-			await navigator.clipboard.writeText(url);
-			toast('Link copiato negli appunti.');
-		} catch {
-			toast('Non sono riuscito a copiarlo: seleziona l’indirizzo dalla barra del browser.');
-		}
-	}
+	const share = () => shareLink({ title: e.title, text: formatWhen(e.startTime, e.endTime), url });
 </script>
 
 {#snippet fonteBody()}

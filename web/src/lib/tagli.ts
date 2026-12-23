@@ -1,6 +1,6 @@
 // Pagine di atterraggio /citta/<slug>/<taglio> (#21, ADR 0006): una tabella sola. Un taglio è un filtro fisso sulla pagina città.
-import { dayInput, romeParts, romeTime, windowRange } from './dates';
-import type { Event } from './event';
+import { dayInput, parseDay, romeParts, romeTime, shortDate, windowRange, type DateWindow } from './dates';
+import { CATEGORIES, type Event } from './event';
 import { EMPTY_FILTER, applyFilter, filterToParams, type Filter } from './filters';
 import { fmtNum } from './format';
 
@@ -69,6 +69,20 @@ export function indexable(events: Event[], taglio: Taglio, now: number): boolean
 }
 
 export const indexableTagli = (events: Event[], now: number) => (Object.keys(TAGLI) as Taglio[]).filter((t) => indexable(events, t, now));
+
+const WHEN_TEXT: Partial<Record<DateWindow, string>> = { today: 'Oggi', tonight: 'Stasera', tomorrow: 'Domani', weekend: 'Weekend', week: 'Prossimi 7 giorni' };
+
+const dayText = (v: string) => {
+	const [y, m, d] = parseDay(v)!;
+	return shortDate(romeTime(y, m, d, 12));
+};
+
+/** Testo di «Condividi» per città e taglio: i filtri attivi a parole. La ricerca scritta resta solo nel link. */
+export function shareText(f: Filter, city: string): string {
+	const head = `${WHEN_TEXT[f.when] ?? 'Eventi'}${f.kids ? ' con bambini' : ''}${f.free ? ' gratis' : ''} a ${city}`;
+	const dates = f.when !== 'range' || !f.from ? '' : f.to && f.to !== f.from ? ` dal ${dayText(f.from)} al ${dayText(f.to)}` : `, ${dayText(f.from)}`;
+	return `${head}${dates}${f.category ? ` · ${CATEGORIES[f.category]}` : ''}`;
+}
 
 /** Meta description: conteggio, luogo e i primi due titoli veri. */
 export function taglioDescription(taglio: Taglio, events: Event[], where: string): string {

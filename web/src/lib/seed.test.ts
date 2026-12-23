@@ -23,6 +23,7 @@ for (const { k, h, now } of times) {
 		const all = (opts = {}) => seedEvents(now, opts).map((e) => ({ id: e.id, ...e.data }) as unknown as Event);
 		const live = (opts = {}) => all(opts).filter((e) => e.endTime >= now); // come i bundle: solo gli eventi non finiti
 		const cases: [string, string][] = [
+			['Stasera', 'quando=stasera'],
 			['Domani', 'quando=domani'],
 			['Weekend', 'quando=weekend'],
 			['Prossimi 7 giorni', 'quando=7giorni'],

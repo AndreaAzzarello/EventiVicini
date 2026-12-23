@@ -82,7 +82,10 @@ export function romeTime(year: number, month: number, day: number, hour = 0, min
 	return ms;
 }
 
-export type DateWindow = 'any' | 'today' | 'tomorrow' | 'weekend' | 'week' | 'range';
+/** Dalle 18 in poi è "stasera": sezione della lista e filtro. */
+export const EVENING_HOUR = 18;
+
+export type DateWindow = 'any' | 'today' | 'tonight' | 'tomorrow' | 'weekend' | 'week' | 'range';
 
 /** Giorni in avanti scelti dal selettore. Oltre non ci sono eventi: è l'orizzonte dell'importer (tools/importer/run.py --horizon-days). */
 export const MAX_DAYS = 60;
@@ -108,6 +111,7 @@ export function windowRange(w: DateWindow, now: number, from = '', to = ''): [nu
 	const p = romeParts(now);
 	const today = romeTime(p.year, p.month, p.day);
 	if (w === 'today') return [today, romeTime(p.year, p.month, p.day + 1)];
+	if (w === 'tonight') return [romeTime(p.year, p.month, p.day, EVENING_HOUR), romeTime(p.year, p.month, p.day + 1)];
 	if (w === 'tomorrow') return [romeTime(p.year, p.month, p.day + 1), romeTime(p.year, p.month, p.day + 2)];
 	if (w === 'week') return [today, romeTime(p.year, p.month, p.day + 7)];
 	if (w === 'range') {
