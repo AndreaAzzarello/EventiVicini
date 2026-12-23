@@ -15,6 +15,7 @@ import sys
 import time
 import uuid
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from collections.abc import Callable
@@ -717,6 +718,24 @@ def from_manifest(db, coll, regions: set[str], now_ms: int, directory: Path):
     return existing | found, reads + max(1, len(found)), manifests
 
 
+@dataclass(frozen=True)
+class WriteJob:
+    """Argomenti di write() per _write(), senza `reconcile` (l'unico che cambia al secondo tentativo). I default stanno in write()."""
+    events: list[dict]
+    now: datetime
+    ok_hosts: set[str] | None
+    horizon_days: int
+    regions: set[str] | None
+    db: object
+    max_writes: int
+    max_reads: int
+    excluded: set[str]
+    manifest_dir: Path | None
+    with_bundles: bool
+    still_online: object
+    cities: dict | None
+
+
 def write(events: list[dict], now: datetime, ok_hosts: set[str] | None = None, horizon_days: int = 60,
           regions: set[str] | None = None, db=None, max_writes: int = MAX_WRITES, max_reads: int = MAX_READS,
           excluded: set[str] = frozenset(), manifest_dir: Path | None = None, reconcile: bool = False,
@@ -726,30 +745,30 @@ def write(events: list[dict], now: datetime, ok_hosts: set[str] | None = None, h
     cambiato. Si ferma prima di scrivere se le quote stimate superano max_writes/max_reads; dopo, i bundle che non stanno
     nel resto si saltano senza eccezioni.
     Restituisce le statistiche (letti, scritti, invariati, nascosti, fonte del confronto)."""
-    kw = dict(events=events, now=now, ok_hosts=ok_hosts, horizon_days=horizon_days, regions=regions, db=db,
-              max_writes=max_writes, max_reads=max_reads, excluded=excluded, manifest_dir=manifest_dir,
-              with_bundles=with_bundles, still_online=still_online, cities=cities)
+    job = WriteJob(events=events, now=now, ok_hosts=ok_hosts, horizon_days=horizon_days, regions=regions, db=db,
+                   max_writes=max_writes, max_reads=max_reads, excluded=excluded, manifest_dir=manifest_dir,
+                   with_bundles=with_bundles, still_online=still_online, cities=cities)
     try:
-        return _write(**kw, reconcile=reconcile)
+        return _write(job, reconcile)
     except Retry as r:
         log.warning("Il manifest non rispecchia Firestore: riconciliazione completa")
-        stats = _write(**kw, reconcile=True)
+        stats = _write(job, True)
         stats["reads"] += r.reads
         return stats
 
 
-def _write(events, now, ok_hosts, horizon_days, regions, db, max_writes, max_reads, excluded, manifest_dir,
-           reconcile, with_bundles, still_online=None, cities=None) -> dict:
+def _write(job: WriteJob, reconcile: bool) -> dict:
     from google.api_core.exceptions import NotFound
     from google.cloud.firestore_v1.base_query import FieldFilter
 
+    db, events, manifest_dir = job.db, job.events, job.manifest_dir
     if db is None:
         from db import client as firestore_client  # solo qui: il dry-run non richiede credenziali
 
         db = firestore_client()
     coll = db.collection("events")
-    now_ms = int(now.timestamp() * 1000)
-    regions = regions or {ev["importRegion"] for ev in events}
+    now_ms = int(job.now.timestamp() * 1000)
+    regions = job.regions or {ev["importRegion"] for ev in events}
     loaded = from_manifest(db, coll, regions, now_ms, manifest_dir) if manifest_dir and not reconcile else None
     if loaded:
         existing, reads, old = loaded
@@ -759,25 +778,25 @@ def _write(events, now, ok_hosts, horizon_days, regions, db, max_writes, max_rea
         query = coll.where(filter=FieldFilter("importRegion", "in", sorted(regions)))
         indexed = query.count().get()[0][0].value  # 1 lettura ogni 1000 voci
         reads = max(1, -(-indexed // 1000))
-        if reads + indexed > max_reads:
-            raise QuotaExceeded(f"letture stimate {reads + indexed} > {max_reads}: non scrivo")
+        if reads + indexed > job.max_reads:
+            raise QuotaExceeded(f"letture stimate {reads + indexed} > {job.max_reads}: non scrivo")
         existing = {d.id: d.to_dict() or {} for d in query.select(PROJECTION).stream()}
         reads += len(existing)
     # Id non trovati (nuovi, o vecchi documenti senza importRegion): un get_all per createdAt e source manual.
     missing = [ev["id"] for ev in events if ev["id"] not in existing]  # gli esclusi sono tutti nella proiezione o non esistono
-    if reads + len(missing) > max_reads:
-        raise QuotaExceeded(f"letture stimate {reads + len(missing)} > {max_reads}: non scrivo")
+    if reads + len(missing) > job.max_reads:
+        raise QuotaExceeded(f"letture stimate {reads + len(missing)} > {job.max_reads}: non scrivo")
     elsewhere = {d.id: d.to_dict() or {} for i in range(0, len(missing), GET_ALL_CHUNK)
                  for d in db.get_all([coll.document(x) for x in missing[i:i + GET_ALL_CHUNK]], field_paths=PROJECTION)
                  if d.exists}
     reads += len(missing)
     known = existing | elsewhere
-    plan = plan_writes(events, known, ok_hosts or set(), now_ms, horizon_days * 86_400_000, excluded, still_online)
+    plan = plan_writes(events, known, job.ok_hosts or set(), now_ms, job.horizon_days * 86_400_000, job.excluded, job.still_online)
     # protocollo importState: segnaposto prima, token nuovo dopo; senza modifiche e col manifest valido non si scrive nulla
     track = bool(manifest_dir) and (compare == "firestore" or bool(plan["write"] or plan["stale"]))
     n_writes = len(plan["write"]) + len(plan["stale"]) + (2 * len(regions) if track else 0)
-    if n_writes > max_writes:
-        raise QuotaExceeded(f"scritture stimate {n_writes} > {max_writes}: non scrivo")
+    if n_writes > job.max_writes:
+        raise QuotaExceeded(f"scritture stimate {n_writes} > {job.max_writes}: non scrivo")
 
     def state(region: str, token: str):
         return lambda b: b.set(db.collection(manifest.STATE).document(region), {"token": token, "savedAt": now_ms})
@@ -814,8 +833,8 @@ def _write(events, now, ok_hosts, horizon_days, regions, db, max_writes, max_rea
                 "reconciledAt": old[r]["reconciledAt"] if compare == "manifest" else now_ms,
                 "docs": {i: d for i, d in scraper.items() if d.get("importRegion") == r}})
     hidden = sum(1 for f in plan["stale"].values() if "removedAt" in f)
-    if with_bundles:
-        extra = write_bundles(db, coll, events, plan, known, now_ms, max_writes - n_writes, max_reads - reads, cities)
+    if job.with_bundles:
+        extra = write_bundles(db, coll, events, plan, known, now_ms, job.max_writes - n_writes, job.max_reads - reads, job.cities)
         reads += extra["reads"]
         n_writes += extra["writes"]
     stats = {"reads": reads, "written": len(plan["write"]), "unchanged": plan["unchanged"],

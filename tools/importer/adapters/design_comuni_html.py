@@ -26,7 +26,7 @@ import detailmemo
 from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown, robots_error
 from relevance import is_season
 from mapping import (KIDS_RE, LONG_RUNNING_DAYS, ROME, category_from_title, event_id, geocode_queries, html_to_text,
-                     map_price, parse_hours, shorten, too_long)
+                     map_price, parse_hours, parse_iso, shorten, too_long)
 
 from .base import RowSource
 
@@ -167,7 +167,7 @@ def microdata_event(tree: LexborHTMLParser) -> dict | None:
 
 def _iso(value: str) -> tuple[date, time | None] | None:
     try:
-        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        dt = parse_iso(value.strip())
     except ValueError:
         return None
     if dt.tzinfo is not None:

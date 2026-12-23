@@ -30,7 +30,7 @@ from typing import ClassVar, Iterator
 import httpx
 
 from geo import slugify
-from mapping import KIDS_RE, PREMIUM_FROM_EUR, ROME, category_from_title, event_id, one_line, shorten, too_long
+from mapping import KIDS_RE, PREMIUM_FROM_EUR, ROME, category_from_title, event_id, one_line, parse_iso, shorten, too_long
 
 log = logging.getLogger("importer")
 
@@ -272,7 +272,7 @@ def _times(item: dict) -> tuple[datetime, datetime] | None:
     if start_d.get("dateTBD") or start_d.get("dateTBA"):
         return None
     if start_d.get("dateTime") and not (start_d.get("timeTBA") or start_d.get("noSpecificTime")):
-        start = datetime.fromisoformat(start_d["dateTime"].replace("Z", "+00:00")).astimezone(ROME)
+        start = parse_iso(start_d["dateTime"]).astimezone(ROME)
         return start, start + timedelta(hours=EVENT_HOURS)
     try:  # ora non nota: tutto il giorno
         day = date.fromisoformat(start_d["localDate"])

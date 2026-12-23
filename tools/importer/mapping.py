@@ -232,14 +232,15 @@ def parse_hours(text: str) -> list[time]:
     return [time(int(h or h2), int(m or 0)) for h, m, h2 in HOUR_RE.findall(text)]
 
 
-def _parse(dt: str) -> datetime:
+def parse_iso(dt: str) -> datetime:
+    """ISO 8601, anche con la "Z" finale; il fuso resta quello scritto (nessuna conversione)."""
     return datetime.fromisoformat(dt.replace("Z", "+00:00"))
 
 
 def _times(item: dict, now: datetime) -> tuple[datetime, datetime] | None:
     """Inizio e fine (aware). Per gli eventi ricorrenti restituisce la prossima occorrenza."""
-    start = _parse(item["start"]).astimezone(ROME)
-    end = _parse(item["end"]).astimezone(ROME) if item.get("end") else start
+    start = parse_iso(item["start"]).astimezone(ROME)
+    end = parse_iso(item["end"]).astimezone(ROME) if item.get("end") else start
     if item.get("whole_day"):
         start = datetime.combine(start.date(), time(0, 0), ROME)
         end = datetime.combine(end.date(), time(23, 59), ROME)
@@ -264,7 +265,7 @@ def _times(item: dict, now: datetime) -> tuple[datetime, datetime] | None:
         # La regola (con i suoi EXDATE) usa l'orario originale: da lei prendo solo il giorno,
         # l'ora è quella di start. Così regge anche il cambio dell'ora legale.
         try:
-            rr = rrulestr(rule, dtstart=_parse(item["start"]), forceset=True)
+            rr = rrulestr(rule, dtstart=parse_iso(item["start"]), forceset=True)
             for occ in rr.xafter(now - dur - timedelta(days=1), inc=True):
                 s = datetime.combine(occ.astimezone(ROME).date(), start.time(), ROME)
                 if s + dur >= now:
