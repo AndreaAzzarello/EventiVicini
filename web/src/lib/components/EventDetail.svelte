@@ -411,7 +411,8 @@
 	}
 	.actions {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		/* minmax(0, …): con un font largo le etichette vanno a capo invece di allargare la pagina a 320 px */
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 		gap: var(--space-2);
 		margin: var(--space-3) 0 var(--space-4);
 	}
@@ -420,6 +421,17 @@
 		width: 100%;
 		justify-content: center;
 		text-align: center;
+	}
+	.actions :global(svg) {
+		flex: none;
+	}
+	/* Colonne da 140 px a 320: meno aria ai lati, così icona e «Indicazioni» ci stanno anche con un font largo */
+	@media (max-width: 399px) {
+		.actions :global(.btn),
+		.actions :global(.fav) {
+			padding-inline: var(--space-2);
+			gap: var(--space-1);
+		}
 	}
 	.actions .wide {
 		grid-column: 1 / -1;

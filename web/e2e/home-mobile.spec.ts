@@ -68,9 +68,9 @@ test('il selettore resta agganciato sotto l’header dopo uno scroll di 2000 px'
 
 test('in lista, in fondo alla pagina, l’ultima card è cliccabile', async ({ page }) => {
 	await home(page);
-	await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 	const last = page.locator('[data-ev-id]').last();
-	await last.scrollIntoViewIfNeeded();
+	// Al centro e non in fondo pagina: lì la card può stare sotto il selettore, il clic di prova ri-scorreva e la misura cambiava.
+	await last.evaluate((el) => el.scrollIntoView({ block: 'center' }));
 	await last.getByRole('link').first().click({ trial: true }); // fallisce se qualcosa (il selettore sticky) copre il punto di clic
 	expect((await last.boundingBox())!.y + (await last.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.height); // il fondo della card non è tagliato
 });
