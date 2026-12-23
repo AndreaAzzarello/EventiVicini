@@ -5,6 +5,7 @@ Formato ispirato a [Keep a Changelog](https://keepachangelog.com/it/). Le versio
 ## [Non rilasciato]
 
 ### Corretto
+- Importer (#172): la somma dei tetti di scrittura dei job non supera più 15.000 (prima fino a 100.000): il budget si divide in proporzione agli eventi di ogni regione; una regione oltre il tetto lo dice con un `::error` (bundle saltati: `::warning`) e si sblocca con un lancio manuale con `regione=`.
 - Importer (#171): `--max-reads` comprende anche i bundle (quelli in eccesso si saltano, con `::warning` se avevano rimozioni) e le letture della copertura sono contate; il minimo di letture per regione passa da 1,5 a 2,5 volte gli eventi; se gli eventi manuali non si leggono, le righe modificate dall'admin nei bundle non si sovrascrivono.
 
 ### Aggiunto

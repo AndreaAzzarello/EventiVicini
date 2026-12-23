@@ -256,3 +256,11 @@ def test_senza_yesterday_of_collect_non_rilegge_ne_tiene_nulla(monkeypatch):
     run.collect(httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200))), SimpleNamespace(), ["montelongo"], NOW, 60,
                 stats, health=health, reread_wait=60)
     assert stats["montelongo"]["error"] is None and health["sources"]["montelongo"]["lastOkAt"] == "2026-11-28"
+
+
+def test_main_oltre_il_tetto_di_scrittura_dice_regione_e_sblocco_in_actions(monkeypatch, tmp_path, capsys):
+    fonte = Sequenza([evento(url="https://www.comune.montelongo.cb.it/e/1")])
+    code, fs = main_molise(monkeypatch, tmp_path, {"sources": {}, "outages": []}, fonte=fonte, extra=("--max-writes", "0"))
+    notes = [x for x in capsys.readouterr().out.splitlines() if x.startswith("::error title=Import: tetto di quota::")]
+    assert code == 2 and fs.writes == 0 and len(notes) == 1
+    assert "molise: scritture stimate" in notes[0] and "regione=molise" in notes[0]

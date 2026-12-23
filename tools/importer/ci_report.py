@@ -3,7 +3,7 @@
   python ci_report.py matrix                       # regioni con fonti attive e quote per job → GITHUB_OUTPUT
   python ci_report.py summary <cartella> [cleanup.json]   # riepilogo unico → stdout e GITHUB_STEP_SUMMARY
   python ci_report.py simulate [regioni.json]      # quote per giorno della settimana (scenario Italia)
-  python ci_report.py sizes <cartella> <sizes.json>   # aggiorna gli eventi per regione (minimo di letture del job)
+  python ci_report.py sizes <cartella> <sizes.json>   # aggiorna gli eventi per regione (minimo di letture e tetto di scritture del job)
   python ci_report.py check-drop <cartella> <calo.json>   # avviso di calo (#89): scrive drop=true e report in GITHUB_OUTPUT, esce sempre 0
   python ci_report.py guard                        # avvio automatico: go=false se l'import completo del giorno d'import (dalle 08:17 UTC) c'è già; la riserva notturna salta
   python ci_report.py mac-artifact <cartella>      # scarica i dati del Mac mini (ultimo artifact fonti-mac non scaduto prodotto su main)
@@ -78,9 +78,13 @@ def read_floor(events: int) -> int:
     return int(events * FLOOR_FACTOR) + FLOOR_MIN
 
 
+# base di ogni job nel riparto delle scritture: copre importState e i bundle di una regione piccola; una regione nuova grande va lanciata da sola (#172)
+WRITE_BASE = 150
+
+
 def matrix(rows: list[dict], only: str = "", weekday: int | None = None, force_reconcile: bool = False,
            sizes: dict[str, int] | None = None) -> dict:
-    """Regioni da importare con il budget di letture per job.
+    """Regioni da importare con il budget di letture e di scritture per job.
 
     `sizes` (slug → eventi dell'ultimo import) fissa un minimo per regione: il peso in fonti non basta, perché una sola
     fonte regionale (Trentino-Alto Adige: 88 comuni ma ~1.800 eventi) può valere migliaia di letture se il manifest è
@@ -89,7 +93,10 @@ def matrix(rows: list[dict], only: str = "", weekday: int | None = None, force_r
 
     Il giorno di riconciliazione si assegna su tutte le regioni attive (anche con `only`), così non cambia
     quando si lancia una regione sola. Il budget di 40.000 letture si divide in proporzione al peso
-    (fonti attive) × 7 per chi si riconcilia oggi: la somma non supera mai il budget."""
+    (fonti attive) × 7 per chi si riconcilia oggi: la somma non supera mai il budget.
+
+    Il budget di 15.000 scritture si divide in proporzione a eventi (`sizes`) + WRITE_BASE, quindi anche questa somma non
+    supera il budget; senza `sizes` le parti sono uguali. Con `only` il job ha tutto il budget."""
     weights: dict[str, int] = {}
     for r in rows:
         if r["stato"] == "attivo":
@@ -104,12 +111,11 @@ def matrix(rows: list[dict], only: str = "", weekday: int | None = None, force_r
     spare = BUDGET["reads"] - sum(floors.values())
     if spare < 0:
         floors, spare = dict.fromkeys(regions, 0), BUDGET["reads"]
-    include = [{"region": r, "reads": floors[r] + spare * shares[r] // total, "reconcile": flags[r]} for r in regions]
-    # Scritture: quota in parti uguali, ma mai sotto un terzo del budget, altrimenti con 20 job (750 ciascuno) il primo
-    # caricamento di una regione grande (Trentino-Alto Adige: ~1.900 eventi) supera il tetto e non scrive nulla.
-    per_job = {k: v // n for k, v in BUDGET.items() if k != "reads"}
-    per_job["writes"] = max(per_job["writes"], BUDGET["writes"] // 3)
-    return {"regions": regions, "include": include, **per_job}
+    weight = {r: (sizes or {}).get(r, 0) + WRITE_BASE for r in regions}
+    heavy = sum(weight.values()) or 1
+    include = [{"region": r, "reads": floors[r] + spare * shares[r] // total,
+                "writes": BUDGET["writes"] * weight[r] // heavy, "reconcile": flags[r]} for r in regions]
+    return {"regions": regions, "include": include, "geocode": BUDGET["geocode"] // n}
 
 
 def update_sizes(stats: list[dict], old: dict[str, int]) -> dict[str, int]:

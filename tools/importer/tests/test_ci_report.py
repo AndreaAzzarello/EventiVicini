@@ -3,6 +3,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from ci_report import BUDGET, QUOTA, load_sizes, matrix, read_floor, reconcile_days, simulate, summary, update_sizes  # noqa: E402
 
@@ -11,16 +13,36 @@ def row(regione, stato="attivo"):
     return {"regione": regione, "stato": stato}
 
 
-def test_matrice_venti_regioni_non_blocca_il_primo_caricamento():
-    m = matrix([row(f"Regione {i:02d}") for i in range(20)])
-    # 1.929 eventi di Trentino-Alto Adige (dry-run del 28/10) + 2 scritture di stato a regione
-    assert len(m["regions"]) == 20 and m["writes"] >= 1_929 + 2
-    assert m["writes"] <= BUDGET["writes"]
+# #172: eventi per regione (run del 27/11 e del 23/12) e scritture per riscrivere tutta la regione (eventi + bundle + 2)
+NOMI = ("abruzzo basilicata calabria campania emilia-romagna friuli-venezia-giulia lazio liguria lombardia marche molise "
+        "piemonte puglia sardegna sicilia toscana trentino-alto-adige umbria valle-d-aosta veneto").split()
+DIC = dict(zip(NOMI, [24, 1, 244, 53, 198, 27, 103, 89, 895, 79, 2, 255, 20, 38, 60, 257, 1798, 28, 13, 430]))
+NOV = dict(zip(NOMI, [23, 12, 209, 37, 677, 48, 73, 67, 1500, 70, 2, 373, 32, 44, 40, 238, 2458, 37, 26, 717]))
+
+
+@pytest.mark.parametrize("sizes", [None, {}, DIC, NOV, {r: n * 10 for r, n in NOV.items()}, {"lombardia": 60_000}])
+def test_somma_dei_tetti_di_scrittura_entro_il_budget(sizes):
+    m = matrix([row(r) for r in NOMI], sizes=sizes)
+    assert len(m["include"]) == 20 and sum(j["writes"] for j in m["include"]) <= BUDGET["writes"]
+
+
+@pytest.mark.parametrize("sizes, casi", [(DIC, {"trentino-alto-adige": 1_944, "lombardia": 1_149}),
+                                         (NOV, {"trentino-alto-adige": 2_657, "lombardia": 1_924})])
+def test_il_tetto_di_scrittura_copre_la_riscrittura_delle_regioni_grandi(sizes, casi):
+    writes = {j["region"]: j["writes"] for j in matrix([row(r) for r in NOMI], sizes=sizes)["include"]}
+    assert all(writes[r] >= n for r, n in casi.items())
+
+
+def test_una_regione_sola_ha_tutto_il_budget_di_scritture():
+    # lo sblocco di una regione oltre il tetto: lancio manuale con regione=X
+    m = matrix([row(r) for r in NOMI], only="trentino-alto-adige", sizes=DIC)
+    assert [j["writes"] for j in m["include"]] == [BUDGET["writes"]]
 
 
 def test_matrice_solo_regioni_con_fonti_attive_e_quote_divise():
     m = matrix([row("Emilia-Romagna"), row("Emilia-Romagna"), row("Lombardia"), row("Veneto", "candidato")])
-    assert (m["regions"], m["writes"], m["geocode"]) == (["emilia-romagna", "lombardia"], 7_500, 1_500)
+    assert (m["regions"], m["geocode"]) == (["emilia-romagna", "lombardia"], 1_500)
+    assert [j["writes"] for j in m["include"]] == [7_500, 7_500]  # senza dimensioni note: parti uguali
     assert [j["reads"] for j in m["include"]] == [BUDGET["reads"] * 2 // 3, BUDGET["reads"] // 3]  # in proporzione alle fonti
     assert matrix([row("Lombardia"), row("Veneto")], only="Veneto")["regions"] == ["veneto"]
     assert matrix([])["regions"] == []
@@ -104,10 +126,13 @@ def test_minimo_per_regione_dagli_eventi_dell_ultimo_import():
 
 def test_minimi_troppo_grandi_o_cache_assente_tornano_alla_proporzione():
     rows = [row(r) for r, w in OGGI.items() for _ in range(w)]
-    base = matrix(rows)["include"]
-    assert matrix(rows, sizes={})["include"] == base and matrix(rows, sizes=None)["include"] == base
-    enormi = matrix(rows, sizes={"trentino-alto-adige": 60_000})["include"]
-    assert enormi == base and sum(j["reads"] for j in enormi) <= BUDGET["reads"]
+    def letture(**kw):  # le scritture dipendono sempre da `sizes` (#172): qui si confronta solo il riparto delle letture
+        return [j["reads"] for j in matrix(rows, **kw)["include"]]
+
+    base = letture()
+    assert letture(sizes={}) == base and letture(sizes=None) == base
+    enormi = letture(sizes={"trentino-alto-adige": 60_000})
+    assert enormi == base and sum(enormi) <= BUDGET["reads"]
     una = matrix(rows, only="trentino-alto-adige", sizes={"trentino-alto-adige": 1_773})["include"]
     assert una[0]["reads"] == BUDGET["reads"]  # rilancio di una regione sola: tutto il budget
 
