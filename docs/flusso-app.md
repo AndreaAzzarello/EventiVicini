@@ -75,7 +75,7 @@ flowchart TD
 4. **Bundle delle liste**: `bundles.write_events` aggiorna `g_<geohash4>`, `c_<citySlug>` e `sitemap`, partendo dai bundle già scritti. I job regionali scrivono anche bundle in comune (`sitemap`, celle di confine, ogni cella o città con un evento `manual` o `user`): la scrittura vale solo se il bundle non è cambiato dalla lettura, altrimenti si rilegge e si riunisce, fino a 5 tentativi (#170). Dopo il quinto il bundle si salta con un avviso nel log; se aveva rimozioni, con un errore nel log e un `::warning` in Actions, perché gli eventi tolti possono restare in lista fino alla loro fine.
 5. **Copertura**: `write_coverage` scrive `coverage/<regione>` e il bundle `coverage`, con il campo `version`; il bundle, comune a tutte le regioni, segue la stessa regola dei tentativi (esauriti, si aggiorna solo `version`); lo stesso se supera 900.000 byte, con un avviso nel riepilogo di Actions. Avviene dopo la scrittura degli eventi e dei bundle delle liste.
 6. **Statistiche**: `write_month_stats` scrive `stats/<regione>_<AAAA-MM>`, dopo la copertura. Né la copertura né le statistiche si scrivono con `--source`.
-7. **Parti per il job `cleanup`**: con `--sitemap-out` ogni regione scrive un file con le righe della sitemap e i candidati del weekend.
+7. **Parti per il job `cleanup`**: con `--sitemap-out` ogni regione scrive un file con le righe della sitemap, i candidati del weekend e le righe dei bundle `c_<città>` per le pagine taglio (riprese dalla scrittura dei bundle, senza letture in più).
 
 ```mermaid
 flowchart TD

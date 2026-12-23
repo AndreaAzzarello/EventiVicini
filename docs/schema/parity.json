@@ -258,5 +258,23 @@
       "start": "2026-12-04T18:00:00+01:00",
       "end": "2026-12-06T23:59:59.999+01:00"
     }
+  ],
+  "_tagliNota": "Pagine taglio (#21): tools/importer/sitemap.py e web/src/lib/tagli.ts devono dare gli stessi tagli indicizzabili. `count` ripete l'evento; senza `end` dura un'ora; default: priceType premium, category music, tags [].",
+  "tagliCases": [
+    {"name": "soglia esatta: 3 nel taglio e 3 fuori", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 3, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}, {"count": 3, "start": "2027-01-12T10:00:00+01:00"}], "expect": ["gratis"]},
+    {"name": "2 nel taglio", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 2, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}, {"count": 4, "start": "2027-01-12T10:00:00+01:00"}], "expect": []},
+    {"name": "2 fuori dal taglio", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 3, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}, {"count": 2, "start": "2027-01-12T10:00:00+01:00"}], "expect": []},
+    {"name": "la mostra lunga non conta", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 2, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}, {"count": 1, "start": "2026-12-01T10:00:00+01:00", "end": "2027-01-31T18:00:00+01:00", "priceType": "free"}, {"count": 4, "start": "2027-01-12T10:00:00+01:00"}], "expect": []},
+    {"name": "bambini: categoria kids, tag kids, tag family", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 1, "start": "2027-01-12T10:00:00+01:00", "category": "kids"}, {"count": 1, "start": "2027-01-12T10:00:00+01:00", "tags": ["kids"]}, {"count": 1, "start": "2027-01-12T10:00:00+01:00", "tags": ["family"]}, {"count": 3, "start": "2027-01-12T10:00:00+01:00", "tags": ["offsale"]}], "expect": ["bambini"]},
+    {"name": "gratis: solo priceType free", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 3, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}, {"count": 1, "start": "2027-01-12T10:00:00+01:00", "priceType": "low"}, {"count": 1, "start": "2027-01-12T10:00:00+01:00", "priceType": "premium"}, {"count": 1, "start": "2027-01-12T10:00:00+01:00", "priceType": "unknown"}], "expect": ["gratis"]},
+    {"name": "domenica sera: pieno solo il weekend successivo", "now": "2026-12-27T23:00:00+01:00", "events": [{"count": 3, "start": "2027-01-02T10:00:00+01:00"}, {"count": 3, "start": "2027-01-06T10:00:00+01:00"}], "expect": ["weekend"]},
+    {"name": "lunedì 00:00: il weekend che arriva", "now": "2026-12-28T00:00:00+01:00", "events": [{"count": 3, "start": "2027-01-02T10:00:00+01:00"}, {"count": 3, "start": "2027-01-06T10:00:00+01:00"}], "expect": ["weekend"]},
+    {"name": "lunedì dopo: niente nel corrente né nel successivo", "now": "2027-01-04T09:00:00+01:00", "events": [{"count": 3, "start": "2027-01-02T10:00:00+01:00"}, {"count": 3, "start": "2027-01-06T10:00:00+01:00"}], "expect": []},
+    {"name": "finisce sabato alle 00:00: fuori dal weekend", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 3, "start": "2026-12-25T22:00:00+01:00", "end": "2026-12-26T00:00:00+01:00"}, {"count": 3, "start": "2027-01-12T10:00:00+01:00"}], "expect": []},
+    {"name": "finisce sabato alle 00:01: nel weekend", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 3, "start": "2026-12-25T22:00:00+01:00", "end": "2026-12-26T00:01:00+01:00"}, {"count": 3, "start": "2027-01-12T10:00:00+01:00"}], "expect": ["weekend"]},
+    {"name": "oltre 100: i gratis dopo il centesimo non contano", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 100, "start": "2027-01-10T10:00:00+01:00"}, {"count": 3, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}], "expect": []},
+    {"name": "esattamente 100: i gratis contano", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 97, "start": "2027-01-10T10:00:00+01:00"}, {"count": 3, "start": "2027-01-12T10:00:00+01:00", "priceType": "free"}], "expect": ["gratis"]},
+    {"name": "oltre 100: le mostre in corso occupano posti", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 97, "start": "2026-12-01T10:00:00+01:00", "end": "2027-01-31T18:00:00+01:00"}, {"count": 3, "start": "2026-12-24T09:00:00+01:00", "priceType": "free"}, {"count": 3, "start": "2026-12-24T10:00:00+01:00"}], "expect": []},
+    {"name": "le mostre lasciano posto a tutti", "now": "2026-12-23T10:00:00+01:00", "events": [{"count": 94, "start": "2026-12-01T10:00:00+01:00", "end": "2027-01-31T18:00:00+01:00"}, {"count": 3, "start": "2026-12-24T09:00:00+01:00", "priceType": "free"}, {"count": 3, "start": "2026-12-24T10:00:00+01:00"}], "expect": ["gratis"]}
   ]
 }

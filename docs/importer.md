@@ -306,7 +306,7 @@ Limiti della sospensione:
 1. `python activate.py --sospendi <nome> --motivo "..."`, poi `python build_source_licenses.py`; se la fonte è in `sources/mac-mini.txt`, toglila a mano.
 2. Porta il registro su `main` (l'import legge i CSV da lì) e controlla che nessun import sia in corso: un import che ha già raccolto quegli eventi li rimetterebbe nelle liste, e `weekend` e `sm_*` non sono protetti dalle scritture contemporanee.
 3. `python rimuovi_fonte.py <nome>` elenca gli eventi senza scrivere; `--apply` li rimuove. Servono le credenziali del service account anche per il solo elenco.
-4. Lancia «Import eventi» per la regione: aggiorna la copertura e le parti della sitemap in cache. Finché non è passato, il job `cleanup` può rimettere gli eventi in sitemap e «weekend».
+4. Lancia «Import eventi» per la regione: aggiorna la copertura e le parti della sitemap in cache. Finché non è passato, il job `cleanup` può rimettere gli eventi in sitemap e «weekend». Anche le pagine taglio della città si ricalcolano solo con quell'import.
 
 Cosa fa `--apply`: mette `removedAt` agli eventi `scraper` con `sourceUrl` sul sito della fonte, li toglie dai bundle, da `weekend` e dalle pagine `sm_*`, poi aggiorna la `version`. Gli eventi `manual` e `user` e quelli di altri siti (anche doppioni da fonti regionali) si elencano soltanto. Il nome è il comune o il codice ISTAT; `--apply` richiede lo stato `sospeso` e, se il sito è condiviso, tutte le righe che lo usano sospese.
 
@@ -341,7 +341,7 @@ Prima del `contentHash` (`run.py`, subito dopo `clean_texts`) ogni evento di ogn
 
 ### Schema evento: file di parità
 
-Lo schema dell'evento è scritto a mano in tre posti: l'importer (`mapping.py`, `geo.py`, adapter), il web (`web/src/lib/event.ts`) e le regole (`firebase/firestore.rules`). Il file `docs/schema/parity.json` li tiene allineati: elenca categorie, tipi di prezzo, valori di `source`, campi comuni (`eventKeys`), campi opzionali (`eventOptionalKeys`), campi scritti solo dall'importer (`importerOnlyKeys`), `HASH_SKIP`, tag «bambini» e una tabella di casi per `slugify` (almeno 20, identici in Python e TypeScript). Non è letto dal codice dell'app: lo leggono solo tre test, che falliscono se uno dei tre posti cambia e gli altri no.
+Lo schema dell'evento è scritto a mano in tre posti: l'importer (`mapping.py`, `geo.py`, adapter), il web (`web/src/lib/event.ts`) e le regole (`firebase/firestore.rules`). Il file `docs/schema/parity.json` li tiene allineati: elenca categorie, tipi di prezzo, valori di `source`, campi comuni (`eventKeys`), campi opzionali (`eventOptionalKeys`), campi scritti solo dall'importer (`importerOnlyKeys`), `HASH_SKIP`, tag «bambini» e una tabella di casi per `slugify` (almeno 20, identici in Python e TypeScript). Non è letto dal codice dell'app: lo leggono solo i test, e quelli dello schema (sotto) falliscono se uno dei tre posti cambia e gli altri no.
 
 | Test | Comando | Cosa confronta |
 |---|---|---|
@@ -356,6 +356,8 @@ Come aggiornarlo:
 4. **Nuovo caso di `slugify`**: aggiungi `{ "in": ..., "out": ... }` calcolando `out` con `geo.slugify` (Python); se TypeScript dà un risultato diverso, il test web fallisce e va allineata l'implementazione.
 
 I test delle regole estraggono le liste dal testo con espressioni regolari: se riscrivi la forma di `eventKeys()` o dei controlli `in [...]` e un'espressione non trova più nulla, il test fallisce con un messaggio esplicito (aggiornala), non passa in silenzio.
+
+Lo stesso file ha `tagliCases`: i casi delle pagine taglio (ADR 0006), letti da `tools/importer/tests/test_sitemap.py` e da `web/src/lib/server/tagli.parity.test.ts`. Coprono soglia, derivazione di «bambini» e «gratis», eventi lunghi, weekend e tetto di 100 eventi.
 
 ### Aggiungere un adapter per un nuovo CMS
 

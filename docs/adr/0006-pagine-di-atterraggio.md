@@ -19,4 +19,8 @@ Parametro opzionale sulla rotta città (sposta file e route id); tre cartelle st
 ## Conseguenze e limiti
 - La lista città ha il tetto di 100 eventi: nelle città dense un taglio può perderne.
 - La soglia 3 non è misurata sui dati veri.
-- La sitemap non le elenca ancora: la aggiunge l'importer in un secondo passo, dopo che le pagine sono online.
+- La sitemap le elenca (`tools/importer/sitemap.py`, job `cleanup`) con la stessa regola, applicata alle righe dei bundle `c_<slug>` che il job `import` ha già in memoria: nessuna lettura in più. Casi comuni a importer e web: `tagliCases` in `docs/schema/parity.json`. Chi cambia la regola in `tagli.ts` cambia anche `sitemap.py`.
+- La sitemap è una foto del `cleanup` (più 12 ore di cache): tra un import e l'altro una pagina può cambiare stato.
+- Restano fuori dalla sitemap i tagli di una città il cui bundle è stato saltato, o senza eventi nel giro dell'importer.
+- A parità di giorno e ora il web ordina i titoli con `localeCompare('it')`, l'importer con lo slug: può contare solo al 100° posto.
+- Oltre 900.000 byte `sm_luoghi` esce senza tagli, con un `::warning`: a quel punto va diviso in più pagine.

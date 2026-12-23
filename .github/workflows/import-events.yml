@@ -230,7 +230,7 @@ jobs:
           name: stats-${{ matrix.region }}
           path: tools/importer/stats-${{ matrix.region }}.json
           if-no-files-found: ignore
-      # Eventi della regione per la sitemap (id, titolo in slug, città, fine): il job cleanup li unisce, senza leggere i bundle (#20).
+      # Eventi della regione per la sitemap (id, titolo in slug, città, fine) e righe delle città per le pagine taglio: il job cleanup li unisce, senza leggere i bundle (#20).
       - uses: actions/upload-artifact@v6
         if: ${{ !inputs.dry_run }}
         with:

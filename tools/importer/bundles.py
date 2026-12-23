@@ -193,7 +193,7 @@ def pause(attempt: int) -> None:
 
 
 def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budget: int,
-                 strict: bool = False, max_reads: int | None = None) -> dict:
+                 strict: bool = False, max_reads: int | None = None, cities: dict | None = None) -> dict:
     """Aggiorna i bundle delle celle, delle città e della sitemap.
 
     upserts: eventi (campi del documento + id) da inserire o aggiornare; removed: eventi nascosti (id e, se noti,
@@ -202,6 +202,7 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
     né si scrivono. Nessuna eccezione: a questo punto gli eventi sono già scritti.
     shortcut: le parti `~k` si contano ma non si troncano (lo sforamento è al più il loro numero); se i bundle a più parti
     diventano tanti, il tetto va calcolato sul campo `parts` delle teste.
+    cities (uscita, per la sitemap): slug → righe di ogni c_<slug> scritto o invariato; quelli saltati non compaiono.
     strict (rimuovi_fonte.py, solo rimozioni): un bundle non integro non si scrive né si cancella e finisce in `skipped`,
     come quelli fuori budget o con i tentativi esauriti; uno assente non si crea (ma `sitemap` assente è in `skipped`).
     """
@@ -262,6 +263,9 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
                 writes += cost
             except CHANGED:
                 lost.append(name)
+                continue
+            if cities is not None and name.startswith("c_"):
+                cities[name[2:]] = rows_of({"json": parts})
         names = lost
         if not names:
             break
