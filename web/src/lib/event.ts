@@ -113,7 +113,8 @@ export function fromData(id: string, m: Record<string, unknown>): Event {
 		lat: num(m.lat),
 		lng: num(m.lng),
 		imageUrl: safeImageUrl(str(m.imageUrl)),
-		ticketUrl: safeUrl(str(m.ticketUrl)),
+		// come infoUrl sotto: senza il controllo, `new URL('')` lancia a ogni riga dei bundle senza biglietti
+		ticketUrl: m.ticketUrl ? safeUrl(str(m.ticketUrl)) : '',
 		tags: Array.isArray(m.tags) ? m.tags.map((t) => String(t)) : [],
 		geohash: str(m.geohash),
 		city: str(m.city),

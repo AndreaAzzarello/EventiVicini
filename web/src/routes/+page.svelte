@@ -565,6 +565,10 @@
 		.first-visit {
 			padding: var(--space-3);
 		}
+		/* Il testo ripete campo e pulsante: senza, la prima card del weekend sta intera sopra la piega, prezzo compreso */
+		.first-visit h2 + p {
+			display: none;
+		}
 		.welcome.in-card {
 			display: none;
 		}

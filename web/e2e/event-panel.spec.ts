@@ -40,6 +40,22 @@ test('la scheda di un evento da bundle mostra la fonte, mai «Redazione» né «
 	await expect(panel.getByText('Redazione di Eventi Vicini')).toHaveCount(0);
 });
 
+// #169: il link sta nella riga del bundle
+test('la scheda di un evento con biglietti mostra il pulsante', async ({ page }) => {
+	await page.goto('/?luogo=modena');
+	await page.locator('[data-ev-id="seedJazz"] a.stretched').first().click();
+	const panel = page.getByTestId('event-panel');
+	await expect(panel.getByRole('link', { name: 'Biglietti' })).toHaveAttribute('href', 'https://example.org/biglietti');
+});
+
+test('con biglietti fuori vendita la scheda lo dice e non offre il link', async ({ page }) => {
+	await page.goto('/?luogo=bologna');
+	await page.locator('[data-ev-id="seedMostra"] a.stretched').first().click();
+	const panel = page.getByTestId('event-panel');
+	await expect(panel.getByText('Biglietti non in vendita')).toBeVisible();
+	await expect(panel.locator('a[href="https://example.org/biglietti-mostra"]')).toHaveCount(0);
+});
+
 test('Esc e Indietro chiudono la scheda e riportano alla stessa vista, col focus sulla card', async ({ page }) => {
 	const { link, href } = await firstCard(page);
 	await link.click();

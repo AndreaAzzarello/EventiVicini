@@ -34,10 +34,10 @@ log = logging.getLogger("importer")
 COLL = "bundles"
 FIELDS = ["id", "title", "startTime", "endTime", "category", "priceType", "venueName", "address", "locality", "city",
           "citySlug", "cityAlt", "province", "region", "lat", "lng", "imageUrl", "tags", "longRunning", "approxLocation",
-          "imageMiniUrl", "imagePreviewUrl", "infoUrl", "source", "sourceUrl"]  # i campi nuovi vanno in coda: le righe dei bundle già scritti sono più corte e il web le legge lo stesso
+          "imageMiniUrl", "imagePreviewUrl", "infoUrl", "source", "sourceUrl", "ticketUrl"]  # i campi nuovi vanno in coda: le righe dei bundle già scritti sono più corte e il web le legge lo stesso
 NUMBERS = {"startTime", "endTime", "lat", "lng"}
 FLAGS = {"longRunning", "approxLocation"}
-KIDS_TAGS = {"kids", "family"}  # gli unici tag che la webapp usa
+WEB_TAGS = {"kids", "family", "offsale", "mostra"}  # i tag che la webapp usa; offsale: niente «Acquista» (#169); mostra: badge «Mostra»
 LONG_RUNNING_MS = 14 * 86_400_000
 CELL = 4
 MAX_PART = 700_000  # byte di JSON per documento (limite Firestore 1 MiB)
@@ -55,7 +55,7 @@ def compact(ev: dict) -> list:
     for f in FIELDS:
         v = ev.get(f)
         if f == "tags":
-            v = [t for t in (v or []) if t in KIDS_TAGS]
+            v = [t for t in (v or []) if t in WEB_TAGS]
         elif f == "longRunning":
             v = bool(v) or (ev.get("endTime") or 0) - (ev.get("startTime") or 0) > LONG_RUNNING_MS
         elif f in FLAGS:

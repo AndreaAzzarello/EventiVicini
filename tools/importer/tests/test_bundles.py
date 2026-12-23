@@ -202,19 +202,36 @@ def test_info_url_e_in_coda_ai_campi_e_le_righe_vecchie_restano_valide():
 
 def test_fonte_e_in_coda_ai_campi_e_le_righe_vecchie_restano_valide():
     # la scheda sovrapposta mostra fonte e licenza dalla riga del bundle
-    assert bundles.FIELDS[-2:] == ["source", "sourceUrl"]
+    assert bundles.FIELDS[23:25] == ["source", "sourceUrl"]
     url = "https://www.comune.test.it/e/1"
-    assert bundles.compact({**ev(1), "source": "scraper", "sourceUrl": url})[-2:] == ["scraper", url]
+    assert bundles.compact({**ev(1), "source": "scraper", "sourceUrl": url})[23:25] == ["scraper", url]
     old = bundles.compact(ev(2))[:23]  # riga scritta dopo #74 e prima della fonte
     assert bundles.rows_of({"json": bundles.pack([old])})[0] == old
 
 
 PRIVATI = {"ownerId", "submittedBy", "email", "uid", "userId", "authorEmail", "ip", "token", "reporter", "reportedBy",
-           "shortDescription", "ticketUrl", "contentHash"}  # sourceUrl no: è pubblico (pagina dell'evento) e serve alla fonte nel pannello
+           "shortDescription", "contentHash"}  # sourceUrl no: è pubblico (pagina dell'evento) e serve alla fonte nel pannello
+
+
+def test_il_link_dei_biglietti_e_in_coda_con_il_tag_offsale():
+    # #169: il pulsante della scheda sovrapposta; senza "offsale" direbbe "Acquista" per biglietti non in vendita
+    assert bundles.FIELDS[-1] == "ticketUrl" and bundles.FIELDS.index("ticketUrl") == 25
+    url = "https://www.ticketmaster.it/event/1"
+    row = bundles.compact({**ev(1), "ticketUrl": url, "tags": ["offsale", "live", "kids"]})
+    assert row[-1] == url and row[bundles.FIELDS.index("tags")] == ["offsale", "kids"]
+    assert bundles.compact(ev(1))[-1] == ""
+    old = bundles.compact(ev(2))[:25]  # riga scritta prima di #169
+    assert bundles.rows_of({"json": bundles.pack([old])})[0] == old
+
+
+def test_il_tag_mostra_resta_nelle_righe():
+    # senza, nelle liste una mostra lunga senza «mostra» nel titolo dice «In corso fino al…» (runningLabel)
+    row = bundles.compact({**ev(1), "tags": ["mostra", "live"]})
+    assert row[bundles.FIELDS.index("tags")] == ["mostra"]
 
 
 def test_i_bundle_non_portano_campi_privati_ne_testi_lunghi():
-    """I bundle sono letti da chiunque dal sito: solo i campi della card e della mappa (niente autori, link, descrizioni)."""
+    """I bundle sono letti da chiunque dal sito: campi di card, mappa e scheda sovrapposta (niente autori né descrizioni)."""
     assert PRIVATI.isdisjoint(bundles.FIELDS)
     assert len(bundles.FIELDS) == len(set(bundles.FIELDS))
 
