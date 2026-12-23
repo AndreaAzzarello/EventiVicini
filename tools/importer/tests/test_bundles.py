@@ -379,6 +379,36 @@ def test_copertura_tentativi_esauriti_resta_quella_dell_altro_job_con_version_nu
     assert db.data["bundles/coverage"]["version"] == NOW + 9
 
 
+def test_copertura_oltre_il_limite_aggiorna_solo_la_version(monkeypatch):  # #173
+    db = FakeFirestore()
+    bundles.write_coverage(db, {"lazio": {"name": "Lazio", "comuni": [{"slug": "roma"}]}}, NOW)
+    before = dict(db.data["bundles/coverage"])
+    monkeypatch.setattr(bundles, "MAX_COVERAGE", 10)
+    out = bundles.write_coverage(db, {"puglia": {"name": "Puglia", "comuni": []}}, NOW + 5)
+    after = db.data["bundles/coverage"]
+    assert out["writes"] == 1 and after["version"] == NOW + 5
+    assert {k: v for k, v in after.items() if k != "version"} == {k: v for k, v in before.items() if k != "version"}
+
+
+def test_copertura_restituisce_i_byte_anche_quando_non_scrive(monkeypatch):
+    docs = {"lazio": {"name": "Lazio", "comuni": [{"name": "Forlì è già così", "slug": "x"}]}}
+    size = len(bundles.dumps([{"slug": "lazio", "name": "Lazio", "comuni": docs["lazio"]["comuni"]}]).encode())
+    assert bundles.write_coverage(FakeFirestore(), docs, NOW)["bytes"] == size
+    monkeypatch.setattr(bundles, "MAX_COVERAGE", 10)
+    assert bundles.write_coverage(FakeFirestore(), docs, NOW)["bytes"] == size
+
+
+def test_copertura_oltre_il_limite_senza_bundle_poi_rientra(monkeypatch):
+    db = FakeFirestore()
+    docs = {"lazio": {"name": "Lazio", "comuni": []}}
+    with monkeypatch.context() as m:
+        m.setattr(bundles, "MAX_COVERAGE", 10)
+        bundles.write_coverage(db, docs, NOW)
+    assert db.data["bundles/coverage"] == {"version": NOW}  # senza json il web usa i documenti per regione
+    bundles.write_coverage(db, docs, NOW + 1)
+    assert [r["slug"] for r in stored(db, "coverage")] == ["lazio"]
+
+
 def test_quota_esaurita_si_propaga_senza_nuovi_tentativi(monkeypatch):
     from google.api_core.exceptions import ResourceExhausted
 

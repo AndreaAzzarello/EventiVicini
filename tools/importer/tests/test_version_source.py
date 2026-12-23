@@ -44,7 +44,7 @@ def importer(monkeypatch, tmp_path):
     opened: list[int] = []
     monkeypatch.setattr(dbmod, "client", lambda: opened.append(1) or fs)
     coverage_calls: list[int] = []
-    monkeypatch.setattr(run, "write_coverage", lambda *a, **k: coverage_calls.append(1) or (0, 0))
+    monkeypatch.setattr(run, "write_coverage", lambda *a, **k: coverage_calls.append(1) or (0, 0, 0))
     bumps: list[int] = []
     real_bump = bundles.bump_version
     monkeypatch.setattr(bundles, "bump_version", lambda db, now_ms: bumps.append(now_ms) or real_bump(db, now_ms))

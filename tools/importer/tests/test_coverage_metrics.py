@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import run  # noqa: E402
-from ci_report import coverage_report, summary  # noqa: E402
+from ci_report import coverage_report, coverage_size_report, summary  # noqa: E402
 
 TODAY = date(2026, 11, 9)
 DOCS = {"veneto": {"name": "Veneto", "comuni": [{"slug": "a", "events": 20}, {"slug": "b", "events": 0}, {"slug": "c", "events": 5}]}}
@@ -83,3 +83,22 @@ def test_nessun_cluster_giu_nessuna_sezione_di_avviso():
     m = run.coverage_metrics({"a": {"events": 1, "error": None}}, DOCS, {}, {"sources": {"a": {"lastOkAt": "2026-11-09"}}, "outages": []}, TODAY)
     text = "\n".join(coverage_report([stats("veneto", m)]))
     assert "Cluster di rete" not in text and "Interruzioni" not in text and "0 fonti mai riuscite" in text
+
+
+def test_riepilogo_dimensione_del_bundle_coverage():  # #173
+    low = coverage_size_report([stats("veneto", coverage_bytes=150_000), stats("lazio", coverage_bytes=90_000)])
+    assert low == (["", "Bundle coverage: 150000 byte su 900000 (17%)."], [])
+    for size, text in ((450_000, "ridurre i campi"), (900_001, "non aggiornata")):
+        lines, warnings = coverage_size_report([stats("veneto", coverage_bytes=size), stats("lazio", coverage_bytes=size)])
+        assert "⚠️" in lines[-1] and len(warnings) == 1
+        assert warnings[0].startswith("::warning title=Bundle coverage::") and text in warnings[0]
+    lines, warnings = coverage_size_report([stats("lombardia", coverage_bytes=910_000), stats("molise", coverage_bytes=890_000)])
+    assert len(warnings) == 1 and "lombardia" in warnings[0] and "molise" not in warnings[0]
+    assert coverage_size_report([stats("veneto")]) == ([], [])
+    assert "Bundle coverage: 150000 byte" in summary([stats("veneto", coverage_bytes=150_000)], None)
+
+
+def test_write_coverage_restituisce_i_byte_del_bundle(monkeypatch):
+    monkeypatch.setattr(run, "SOURCES", {})
+    monkeypatch.setattr(run.bundles, "write_coverage", lambda db, docs, now: {"reads": 1, "writes": 1, "bytes": 1234})
+    assert run.write_coverage(None, [], [], {}, 1) == (1, 1, 1234)

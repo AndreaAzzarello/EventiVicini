@@ -132,6 +132,8 @@ Il riepilogo del job `cleanup` ha una sezione **Copertura** per regione (`ci_rep
 
 Se una subnet è giù compare anche l'elenco dei cluster non raggiungibili, con la data di inizio. Confrontando due giorni si guarda **eventi visibili**: gli «eventi oggi» calano quando le fonti saltano, anche se i loro eventi restano in Firestore.
 
+**Dimensione del bundle `coverage`** (#173, `ci_report.coverage_size_report`): una riga con byte e percentuale del limite di 900.000 (`bundles.MAX_COVERAGE`), la più grande tra i job. Da metà del limite c'è un `::warning` (ridurre i campi); oltre il limite l'avviso nomina le regioni la cui copertura non si è aggiornata: le liste si rileggono comunque, ma per quelle ricerca dei luoghi e pagine regione restano quelle di prima. Con `--source` la copertura non si calcola e la riga manca. Stima del 23/12/2026, dai CSV del registro e non dalla produzione: circa 150.000 byte oggi, circa 800.000 con tutti i comuni italiani.
+
 **Fonti attive senza eventi da 4 settimane** (#35, `sourcehealth.idle`, `run.idle_sources`, `ci_report.idle_report`): sezione del riepilogo, **solo informativa** (mai rosso, nessun effetto su `check-drop`). Una fonte comunale compare se l'ultimo successo è entro 7 giorni e l'ultimo evento è più vecchio di 28 giorni; se non ne ha mai avuti conta `firstSeenAt`, quindi le fonti mai produttive emergono solo 28 giorni dopo il primo import con questa regola. Le fonti regionali (ERT, Firenze, Open Data Hub, Ticketmaster) restano fuori. Per declassarne una: `python activate.py --declassa <nome>[,<nome>]` (vedi «Attivazione automatica»).
 
 ### Filtro anti-avvisi: anni nel titolo (`relevance.py`)
