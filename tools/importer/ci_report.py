@@ -316,6 +316,29 @@ def coverage_report(stats: list[dict]) -> list[str]:
     return lines
 
 
+COVERAGE_WARN = 0.5  # tutta Italia starebbe al 90% del limite: a metà c'è ancora tempo per ridurre i campi
+
+
+def coverage_size_report(stats: list[dict]) -> tuple[list[str], list[str]]:
+    """(righe del riepilogo, avvisi ::warning) sulla dimensione di bundles/coverage, comune a tutte le regioni: vale la più grande
+    tra i job (stats[i]["coverage_bytes"]). Vuoto se nessuno l'ha calcolata (--source, statistiche di prima)."""
+    size = max((s.get("coverage_bytes", 0) for s in stats), default=0)
+    if not size:
+        return [], []
+    from bundles import MAX_COVERAGE  # qui: guard e plan girano senza le dipendenze di bundles
+
+    line = f"Bundle coverage: {size} byte su {MAX_COVERAGE} ({size / MAX_COVERAGE:.0%})."
+    if size > MAX_COVERAGE:
+        # ogni job unisce la sua regione al bundle già scritto: restano ferme solo quelle che lo porterebbero oltre
+        over = ", ".join(sorted(s["region"] for s in stats if s.get("coverage_bytes", 0) > MAX_COVERAGE))
+        why = f"copertura non aggiornata per {over}: ricerca dei luoghi e pagine regione restano quelle di prima."
+    elif size >= COVERAGE_WARN * MAX_COVERAGE:
+        why = "oltre metà del limite, ridurre i campi prima di superarlo."
+    else:
+        return ["", line], []
+    return ["", f"⚠️ {line} {why[0].upper()}{why[1:]}"], [f"::warning title=Bundle coverage::{line} {why[0].upper()}{why[1:]}"]
+
+
 def idle_report(stats: list[dict]) -> list[str]:
     """Righe del riepilogo con le fonti attive senza eventi da 4 settimane (stats[i]["idle_sources"], vedi run.idle_sources).
     Solo informativa: nessun avviso, nessun effetto su check_drop. Vuoto se non ce ne sono."""
@@ -348,6 +371,7 @@ def summary(stats: list[dict], cleanup: dict | None) -> str:
     if cleanup:
         lines += ["", f"Pulizia: {cleanup.get('deleted', 0)} documenti eliminati su {cleanup.get('due', 0)} da eliminare."]
     lines += coverage_report(stats)
+    lines += coverage_size_report(stats)[0]
     lines += idle_report(stats)
     lines += skipped_report(stats)[0]
     return "\n".join(lines)
@@ -647,7 +671,7 @@ def main(argv: list[str]) -> int:
         text = summary(stats, cleanup)
         sys.stdout.reconfigure(encoding="utf-8")
         print(text)
-        for w in skipped_report(stats)[1]:
+        for w in skipped_report(stats)[1] + coverage_size_report(stats)[1]:
             print(w)  # annotazione GitHub: compare in cima alla pagina dell'esecuzione
         if path := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(path, "a", encoding="utf-8") as f:

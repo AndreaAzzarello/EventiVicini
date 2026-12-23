@@ -914,8 +914,8 @@ def find_centers(names: list[str], geocoder: Geocoder) -> dict[tuple[str, str], 
 
 def write_coverage(db, events: list[dict], names: list[str], centers: dict, now_ms: int,
                    failed: set[str] | frozenset[str] = frozenset(), previous: dict[str, dict] | None = None,
-                   docs_out: dict[str, dict] | None = None) -> tuple[int, int]:
-    """(letture, scritture). Una scrittura al giorno per regione (coverage/{slug}). `failed`: fonti che oggi non hanno risposto (vedi coverage_doc).
+                   docs_out: dict[str, dict] | None = None) -> tuple[int, int, int]:
+    """(letture, scritture, byte del bundle coverage). Una scrittura al giorno per regione (coverage/{slug}). `failed`: fonti che oggi non hanno risposto (vedi coverage_doc).
     docs_out (opzionale): riceve i documenti scritti, per le metriche di copertura."""
     by_region: dict[str, list] = {}
     docs: dict[str, dict] = {}
@@ -932,7 +932,7 @@ def write_coverage(db, events: list[dict], names: list[str], centers: dict, now_
     if docs_out is not None:
         docs_out.update(docs)
     out = bundles.write_coverage(db, docs, now_ms)  # letture contate, non limitate: senza version il web resta vecchio
-    return out["reads"], len(by_region) + out["writes"]
+    return out["reads"], len(by_region) + out["writes"], out.get("bytes", 0)
 
 
 def coverage_metrics(collected: dict[str, dict], docs: dict[str, dict] | None, state: dict | None, health: dict | None,
@@ -1328,7 +1328,8 @@ def _main(argv: list[str] | None = None) -> int:
     coverage_docs: dict[str, dict] | None = None
     if not args.source:  # con --source il conteggio per comune sarebbe parziale
         coverage_docs = {}
-        reads, writes = write_coverage(db, events, names, centers, int(now.timestamp() * 1000), failed, previous, coverage_docs)
+        reads, writes, stats["coverage_bytes"] = write_coverage(db, events, names, centers, int(now.timestamp() * 1000), failed,
+                                                                previous, coverage_docs)
         stats["reads"] += reads
         stats["writes"] += writes
         month_regions = {slugify(SOURCES[n].region): SOURCES[n].region for n in names

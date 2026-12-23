@@ -284,7 +284,9 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
 
 
 def write_coverage(db, docs: dict[str, dict], now_ms: int) -> dict:
-    """docs: slug regione → documento coverage/{slug}. Unisce con quelli già nel bundle (import parziali)."""
+    """docs: slug regione → documento coverage/{slug}. Unisce con quelli già nel bundle (import parziali).
+
+    `bytes`: dimensione calcolata, anche se oltre MAX_COVERAGE e quindi non scritta (ci_report la mostra nel riepilogo)."""
     reads = 0
     for attempt in range(1, TRIES + 1):
         prev, r = read(db, ["coverage"])
@@ -294,9 +296,11 @@ def write_coverage(db, docs: dict[str, dict], now_ms: int) -> dict:
         for slug, d in docs.items():
             regions[slug] = {"slug": slug, "name": d["name"], "comuni": d["comuni"]}
         s = dumps(sorted(regions.values(), key=lambda r: r["name"]))
-        if len(s.encode()) > MAX_COVERAGE:
-            log.error("Bundle coverage troppo grande (%d byte): non scritto, la webapp usa i documenti per regione", len(s))
-            return {"reads": reads, "writes": 0}
+        size = len(s.encode())
+        if size > MAX_COVERAGE:  # resta la copertura di prima, ma con `version` nuova le liste si rileggono (#173)
+            log.error("Bundle coverage troppo grande (%d byte, limite %d): resta la copertura precedente, aggiorno solo version",
+                      size, MAX_COVERAGE)
+            break
         ops: list = []
         # `version` cambia a ogni giro (anche a copertura invariata) ed è l'ultima cosa che il job scrive: la webapp la mette
         # nelle chiavi di cache, quindi una versione nuova è visibile solo a bundle completi.
@@ -305,13 +309,13 @@ def write_coverage(db, docs: dict[str, dict], now_ms: int) -> dict:
             break
         try:
             commit(db, ops)
-            return {"reads": reads, "writes": writes}
+            return {"reads": reads, "writes": writes, "bytes": size}
         except CHANGED:
             if attempt < TRIES:
                 pause(attempt)
     else:
         log.warning("Bundle coverage non scritto: cambiato da un altro job a ogni tentativo (%d)", TRIES)
-    return {"reads": reads, "writes": bump_version(db, now_ms)}
+    return {"reads": reads, "writes": bump_version(db, now_ms), "bytes": size}
 
 
 def bump_version(db, now_ms: int) -> int:
