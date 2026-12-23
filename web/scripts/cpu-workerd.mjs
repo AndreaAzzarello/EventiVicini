@@ -24,6 +24,7 @@ const ROUTES = [
 	'/',
 	'/?luogo=modena',
 	'/citta/modena',
+	'/citta/modena/calendario.ics',
 	'/regione/emilia-romagna',
 	'/api/events?lat=44.65&lng=10.93&r=25',
 	'/api/places',

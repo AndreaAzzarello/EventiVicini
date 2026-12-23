@@ -33,7 +33,7 @@ sw.addEventListener('fetch', (event) => {
 	const req = event.request;
 	if (req.method !== 'GET') return;
 	const url = new URL(req.url);
-	if (url.origin !== sw.location.origin || url.pathname.startsWith('/api/')) return;
+	if (url.origin !== sw.location.origin || url.pathname.startsWith('/api/') || url.pathname.endsWith('.ics')) return; // i feed sono dati freschi
 
 	if (ASSETS.includes(url.pathname)) {
 		event.respondWith(caches.match(req).then((hit) => hit ?? fetch(req)));

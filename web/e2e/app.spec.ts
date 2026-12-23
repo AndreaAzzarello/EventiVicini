@@ -152,3 +152,14 @@ test('elimina account e dati', async ({ page }) => {
 	expect(await getDocument(`users/${uid}/favorites/seedJazz`)).toBeNull();
 	expect(await accountExists('mario@example.org')).toBe(false);
 });
+
+test('pagina città: abbonamento webcal, download e feed iCal', async ({ page, request }) => {
+	await page.setViewportSize({ width: 360, height: 740 });
+	await page.goto('/citta/modena');
+	await expect(page.getByRole('link', { name: 'Aggiungi al tuo calendario' })).toHaveAttribute('href', /^webcal:\/\/.+\/citta\/modena\/calendario\.ics$/);
+	await expect(page.getByRole('link', { name: 'Scarica il file .ics' })).toBeVisible();
+	const res = await request.get('/citta/modena/calendario.ics');
+	expect(res.status()).toBe(200);
+	expect(res.headers()['content-type']).toContain('text/calendar');
+	expect(await res.text()).toContain('BEGIN:VEVENT');
+});

@@ -105,6 +105,11 @@
 		trattare i tuoi dati con la propria informativa. Non riceviamo commissioni e non
 		sappiamo se acquisti. Per chiedere la rimozione di un contenuto vedi i <a href="/termini#rimozione">Termini di utilizzo</a>.
 	</p>
+	<p>
+		Se ti abboni al calendario di una città, la tua app calendario (o il servizio che la gestisce, per esempio Google o
+		Apple, con la propria informativa) scarica periodicamente il file da noi. L’indirizzo del file non contiene
+		identificativi e non sappiamo chi si abbona: Cloudflare tratta l’indirizzo IP della richiesta come per le altre pagine.
+	</p>
 
 	<h2>Cookie e archiviazione locale</h2>
 	<p>

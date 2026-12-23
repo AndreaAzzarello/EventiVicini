@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Calendar from '@lucide/svelte/icons/calendar';
 	import Map from '@lucide/svelte/icons/map';
 	import { onMount, setContext, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
@@ -8,6 +9,7 @@
 	import SocialReportRow from '$lib/components/SocialReportRow.svelte';
 	import FilterBar from '$lib/components/FilterBar.svelte';
 	import Seo from '$lib/components/Seo.svelte';
+	import { siteUrl } from '$lib/config';
 	import type { Event } from '$lib/event';
 	import type { ChosenPlace } from '$lib/geo';
 	import { KEYS, readJson } from '$lib/storage';
@@ -41,6 +43,9 @@
 	// Stessi filtri della home (data, gratis, bambini, categoria) nell'URL; il raggio qui non c'è: il luogo è la città.
 	let filter = $state<Filter>(filterFromParams(page.url.searchParams));
 	const query = $derived(filterToParams(filter).toString());
+	// Feed iCal della città: webcal:// apre l'abbonamento nell'app calendario, https scarica il file.
+	const feedPath = $derived(`/citta/${data.slug}/calendario.ics`);
+	const feedSubscribe = $derived(siteUrl().replace(/^https?:/, 'webcal:') + feedPath);
 
 	// Città grande: l'HTML ha una pagina di card (?pagina=N, già filtrata dal server). La lista completa si scarica da
 	// /api/citta/<slug> solo se serve (Mostra altri, cambio di filtro): finché non c'è si mostra la pagina del server.
@@ -136,6 +141,15 @@
 		Qui mostriamo i primi {fmtNum(total)}: <a href={`/?luogo=${data.slug}`}>vedili tutti nella ricerca</a>.{/if}
 	</p>
 	<p class="map-link"><a class="btn btn-sm" href={`/?luogo=${data.slug}&vista=mappa${query ? `&${query}` : ''}`}><Map size={16} aria-hidden="true" /> Vedi sulla mappa</a></p>
+	{#if data.feed}
+		<div class="feed">
+			<p class="feed-links">
+				<a class="btn btn-sm" href={feedSubscribe}><Calendar size={16} aria-hidden="true" /> Aggiungi al tuo calendario</a>
+				<a class="feed-file" href={feedPath} download>Scarica il file .ics</a>
+			</p>
+			<p class="muted feed-note">Fino a 60 giorni, solo eventi che possiamo ridistribuire. I filtri non si applicano.</p>
+		</div>
+	{/if}
 	<FilterBar {filter} onchange={setFilter} showRadius={false} />
 	<div class="cols">
 	<div class="col-list">
@@ -217,6 +231,26 @@
 	}
 	.map-link {
 		margin: 0 0 var(--space-3);
+	}
+	.feed {
+		margin: 0 0 var(--space-3);
+	}
+	.feed-links {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
+		margin: 0;
+	}
+	.feed-file {
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--control-sm);
+		font-size: var(--text-sm);
+	}
+	.feed-note {
+		margin: var(--space-1) 0 0;
+		font-size: var(--text-sm);
 	}
 	.more {
 		margin: var(--space-4) 0 0;

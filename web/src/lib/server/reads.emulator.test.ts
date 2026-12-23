@@ -111,6 +111,11 @@ const ROUTES: { label: string; run: Run; maxReads: number; maxRequests: number; 
 		maxReads: 3, maxRequests: 3, maxWorst: 3
 	},
 	{
+		label: '/citta/modena/calendario.ics',
+		run: async () => (await import('../../routes/citta/[slug]/calendario.ics/+server')).GET({ ...ev('/citta/modena/calendario.ics'), params: { slug: 'modena' } } as never),
+		maxReads: 3, maxRequests: 3, maxWorst: 3
+	},
+	{
 		label: '/citta/zzz (404)',
 		run: async () => (await import('../../routes/citta/[slug]/+page.server')).load({ ...ev('/citta/zzz'), params: { slug: 'zzz' } } as never),
 		maxReads: 3, maxRequests: 3, maxWorst: 3, threw: true
@@ -168,6 +173,16 @@ describe.skipIf(!HOST)('letture per rotta (emulatore)', () => {
 		stats = { reads: 0, requests: 0, worst: 0 };
 		await home(ev('/?luogo=modena') as never);
 		await api(ev(`/api/events?lat=${lat}&lng=${lng}&r=${km - 4}`) as never);
+		expect(stats.requests).toBe(0);
+	});
+
+	it('pagina città e poi il suo feed: stessa voce di cache, zero richieste in più', async () => {
+		vi.resetModules();
+		const page = (await import('../../routes/citta/[slug]/+page.server')).load;
+		const feed = (await import('../../routes/citta/[slug]/calendario.ics/+server')).GET;
+		await page({ ...ev('/citta/modena'), params: { slug: 'modena' } } as never);
+		stats = { reads: 0, requests: 0, worst: 0 };
+		await feed({ ...ev('/citta/modena/calendario.ics'), params: { slug: 'modena' } } as never);
 		expect(stats.requests).toBe(0);
 	});
 

@@ -43,6 +43,25 @@ describe('/citta/[slug]', () => {
 		complete = true;
 	});
 
+	it('il link al feed si decide sulla lista intera, non sulle 24 card della pagina', async () => {
+		const { load } = await import('./+page.server');
+		const at = Date.now() + 86_400_000;
+		const mk = (id: string, days: number, source: string) =>
+			fromData(id, { city: 'Lecco', citySlug: 'lecco', source, startTime: at + days * 86_400_000, endTime: at + days * 86_400_000 + 1000 });
+		const run = async () =>
+			(await load({ params: { slug: 'lecco' }, url: new URL('https://x.it/citta/lecco'), setHeaders() {} } as never)) as { feed: boolean; events: { id: string }[] };
+		const unlicensed = Array.from({ length: 24 }, (_, i) => mk(`s${i}`, 0, 'scraper'));
+		override = unlicensed;
+		expect((await run()).feed).toBe(false);
+		override = [mk('u', 0, 'user')];
+		expect((await run()).feed).toBe(false);
+		override = [...unlicensed, mk('ok', 5, 'manual')];
+		const r = await run();
+		expect(r.events.some((e) => e.id === 'ok')).toBe(false);
+		expect(r.feed).toBe(true);
+		override = null;
+	});
+
 	it('il breadcrumb porta alla pagina regione solo se la regione è coperta', async () => {
 		const { load } = await import('./+page.server');
 		const run = async (region: string) => {
