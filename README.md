@@ -45,7 +45,7 @@ Dati di prova dell'emulatore locale (seed), nessun dato reale. Le immagini seguo
 <a id="funzioni"></a>
 ## Funzioni
 
-- **Lista per tempo**: Oggi, Stasera, Prossimi giorni, Questo weekend, Più avanti, In corso (mostre e rassegne lunghe). Filtri di data (Oggi, Domani, Weekend, Prossimi 7 giorni, Scegli date), gratis, bambini e categorie, tutti nell'URL.
+- **Lista per tempo**: Oggi, Stasera, Prossimi giorni, Questo weekend, Più avanti, In corso (mostre e rassegne lunghe). Filtri di data (Oggi, Stasera, Domani, Weekend, Prossimi 7 giorni, Scegli date), gratis, bambini e categorie, tutti nell'URL.
 - **Lista e mappa affiancate** da 1024 px in home, pagine città e regione: lista in una colonna da 380 px, mappa fissa accanto.
 - **Scheda evento sul posto**: un clic su una card apre l'evento senza lasciare lista e mappa. Da 960 px è un pannello a destra, su telefono un pannello che sale dal basso; «Indietro» la chiude. L'evento è già in memoria, quindi si apre senza richieste né letture in più. Il link diretto apre la pagina intera.
 - **Mappa** con pin pieni nel colore della categoria e gruppi numerati. Da 960 px l'anteprima di un pin o di un gruppo è ancorata al segnaposto, con una freccia; sotto resta il pannello in basso. Lista e mappa si evidenziano a vicenda e si usano anche da tastiera.

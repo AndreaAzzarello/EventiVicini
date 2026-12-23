@@ -26,6 +26,17 @@ describe('finestre', () => {
 		expect(windowRange('weekend', wed)).toEqual([romeTime(2026, 10, 31), romeTime(2026, 11, 2)]));
 	it('weekend di domenica è quello in corso', () =>
 		expect(windowRange('weekend', sun)).toEqual([romeTime(2026, 10, 31), romeTime(2026, 11, 2)]));
+	it('stasera: dalle 18 a mezzanotte di oggi, a qualsiasi ora', () => {
+		for (const [h, m] of [[0, 30], [17, 59], [18, 0], [23, 59]])
+			expect(windowRange('tonight', romeTime(2026, 10, 28, h, m))).toEqual([romeTime(2026, 10, 28, 18), romeTime(2026, 10, 29)]);
+	});
+	it("stasera nei giorni del cambio d'ora: sempre 6 ore", () => {
+		for (const [mo, d] of [[3, 29], [10, 25]]) {
+			const [a, b] = windowRange('tonight', romeTime(2026, mo, d, 12))!;
+			expect(a).toBe(romeTime(2026, mo, d, 18));
+			expect((b - a) / 3600_000).toBe(6);
+		}
+	});
 	it('qualsiasi', () => expect(windowRange('any', wed)).toBeNull());
 	it('domani', () => expect(windowRange('tomorrow', wed)).toEqual([romeTime(2026, 10, 29), romeTime(2026, 10, 30)]));
 	it('prossimi 7 giorni: da oggi, 7 giorni interi', () =>

@@ -25,6 +25,7 @@
 
 	const PRESETS: [DateWindow, string][] = [
 		['today', 'Oggi'],
+		['tonight', 'Stasera'],
 		['tomorrow', 'Domani'],
 		['weekend', 'Weekend'],
 		['week', 'Prossimi 7 giorni']

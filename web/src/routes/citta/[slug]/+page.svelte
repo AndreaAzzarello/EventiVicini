@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import Map from '@lucide/svelte/icons/map';
+	import Share2 from '@lucide/svelte/icons/share-2';
 	import { onMount, setContext, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
@@ -18,7 +19,8 @@
 	import { openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { sections } from '$lib/sections';
-	import { TAGLI, extraParams, keepsTaglio, taglioParams, withTaglio } from '$lib/tagli';
+	import { shareLink } from '$lib/share';
+	import { TAGLI, extraParams, keepsTaglio, shareText, taglioParams, withTaglio } from '$lib/tagli';
 
 	/** Card per pagina: lo stesso numero del server (routes/citta/[slug]/+page.server.ts). */
 	const PAGE_SIZE = 24;
@@ -136,6 +138,12 @@
 		replaceState(q ? `?${q}` : page.url.pathname, page.state);
 		if (!data.all) ensureAll();
 	}
+	// Il link porta i filtri attivi (non il numero di pagina).
+	function share() {
+		const text = shareText(filter, name);
+		const path = data.taglio ? `${cityHref}/${data.taglio}` : cityHref;
+		shareLink({ title: text, text, url: `${siteUrl()}${path}${urlQuery ? `?${urlQuery}` : ''}` });
+	}
 	const pageHref = (n: number) => {
 		const q = [urlQuery, n > 1 ? `pagina=${n}` : ''].filter(Boolean).join('&');
 		return `${page.url.pathname}${q ? `?${q}` : ''}`;
@@ -168,7 +176,8 @@
 		{#if taglio}{totalFiltered === 1 ? taglio.one : `${fmtNum(totalFiltered)} ${taglio.many}`}{:else}{totalFiltered === 1 ? 'Un evento in programma' : `${fmtNum(totalFiltered)} eventi in programma`}{/if}{!data.taglio && total !== totalFiltered ? ` (di ${fmtNum(total)})` : ''} a {where}.{#if data.capped}
 		Qui mostriamo i primi {fmtNum(total)}: <a href={`/?luogo=${data.slug}${data.taglio ? `&${taglioParams(data.taglio)}` : ''}`}>vedili tutti nella ricerca</a>.{/if}
 	</p>
-	<p class="map-link"><a class="btn btn-sm" href={`/?luogo=${data.slug}&vista=mappa${query ? `&${query}` : ''}`}><Map size={16} aria-hidden="true" /> Vedi sulla mappa</a></p>
+	<p class="map-link"><a class="btn btn-sm" href={`/?luogo=${data.slug}&vista=mappa${query ? `&${query}` : ''}`}><Map size={16} aria-hidden="true" /> Vedi sulla mappa</a>
+		<button type="button" class="btn btn-sm" onclick={share}><Share2 size={16} aria-hidden="true" /> Condividi</button></p>
 	{#if data.feed && !data.taglio}
 		<div class="feed">
 			<p class="feed-links">
@@ -275,6 +284,9 @@
 		margin-bottom: var(--space-3);
 	}
 	.map-link {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
 		margin: 0 0 var(--space-3);
 	}
 	.feed {

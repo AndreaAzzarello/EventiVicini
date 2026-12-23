@@ -31,6 +31,18 @@ const ids = (f: Partial<Filter>) => applyFilter(events, { ...EMPTY_FILTER, ...f 
 describe('applyFilter', () => {
 	it('esclude finiti e lontani, ordina per inizio', () => expect(ids({})).toEqual(['sagra', 'stasera', 'mostra', 'sabato', 'bimbi']));
 	it('oggi', () => expect(ids({ when: 'today' })).toEqual(['sagra', 'stasera', 'mostra']));
+	it('stasera', () => expect(ids({ when: 'tonight' })).toEqual(['sagra', 'stasera'])); // la mostra lunga è in «Oggi» ma non in «Stasera»
+	it('stasera: sovrapposizione con le 18–24, anche senza orario di fine', () => {
+		const at = (h: number, m = 0, d = 28) => romeTime(2026, 10, d, h, m);
+		const list = [
+			ev('fino-alle-18', { startTime: at(10), endTime: at(18) }),
+			ev('continua', { startTime: at(10), endTime: at(23) }),
+			ev('senza-fine-18', { startTime: at(18), endTime: at(18) }),
+			ev('senza-fine-17', { startTime: at(17, 59), endTime: at(17, 59) }),
+			ev('domani', { startTime: at(0, 0, 29), endTime: at(2, 0, 29) })
+		];
+		expect(applyFilter(list, { ...EMPTY_FILTER, when: 'tonight' }, now, null).map((e) => e.id)).toEqual(['continua', 'senza-fine-18']);
+	});
 	it('weekend', () => expect(ids({ when: 'weekend' })).toEqual(['sabato', 'mostra'])); // la mostra lunga conta dal sabato e va dopo gli altri
 	it('gratis', () => expect(ids({ free: true })).toEqual(['sabato']));
 	it('bambini (categoria o tag family)', () => expect(ids({ kids: true })).toEqual(['sagra', 'bimbi']));
@@ -65,6 +77,11 @@ describe('applyFilter', () => {
 		expect(search('dell uva')).toEqual([]); // diverso da fold: l'apostrofo non diventa spazio
 	});
 	it('Roma resta fuori anche a 100 km', () => expect(ids({ radiusKm: 100 })).not.toContain('lontano'));
+	it('un evento senza posizione non rompe il filtro di distanza e ne resta fuori', () => {
+		const nowhere = { ...ev('senza', {}), lat: null as unknown as number, lng: null as unknown as number };
+		expect(applyFilter([nowhere], EMPTY_FILTER, now, origin)).toEqual([]);
+		expect(applyFilter([nowhere], EMPTY_FILTER, now, null)).toEqual([nowhere]);
+	});
 	it('senza origine niente filtro di distanza', () =>
 		expect(applyFilter(events, EMPTY_FILTER, now, null).map((e) => e.id)).toContain('lontano'));
 });
@@ -76,7 +93,7 @@ describe('URL', () => {
 		expect(filterToParams(EMPTY_FILTER).toString()).toBe('');
 	});
 	it('preset relativi: quando=oggi|domani|weekend|7giorni', () => {
-		for (const [q, when] of [['oggi', 'today'], ['domani', 'tomorrow'], ['weekend', 'weekend'], ['7giorni', 'week']] as const) {
+		for (const [q, when] of [['oggi', 'today'], ['stasera', 'tonight'], ['domani', 'tomorrow'], ['weekend', 'weekend'], ['7giorni', 'week']] as const) {
 			const f = filterFromParams(new URLSearchParams(`quando=${q}`));
 			expect(f.when).toBe(when);
 			expect(filterToParams(f).toString()).toBe(`quando=${q}`);
@@ -104,7 +121,8 @@ describe('URL', () => {
 });
 
 describe('groupingFor', () => {
-	it('nessun filtro di date o «Oggi»: raggruppamento per tempo come prima', () => {
+	it('nessun filtro di date, «Oggi» o «Stasera»: raggruppamento per tempo come prima', () => {
+		expect(groupingFor({ ...EMPTY_FILTER, when: 'tonight' }, now)).toBeNull();
 		expect(groupingFor(EMPTY_FILTER, now)).toBeNull();
 		expect(groupingFor({ ...EMPTY_FILTER, when: 'today' }, now)).toBeNull();
 	});

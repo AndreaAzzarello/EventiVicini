@@ -1,6 +1,6 @@
 import { parseDay, windowRange, type DateWindow } from './dates';
 import { CATEGORIES, compareEvents, isForKids, isFree, type Category, type Event } from './event';
-import { DEFAULT_RADIUS_KM, RADII_KM, distanceKm, type LatLng } from './geo';
+import { DEFAULT_RADIUS_KM, RADII_KM, distanceKm, hasCoords, type LatLng } from './geo';
 import type { Grouping } from './sections';
 import { deaccent } from './text';
 
@@ -27,8 +27,8 @@ export const EMPTY_FILTER: Filter = {
 	radiusKm: DEFAULT_RADIUS_KM
 };
 
-/** I filtri vivono nell'URL (?q=&quando=oggi|domani|weekend|7giorni&dal=&al=&gratis=1&bambini=1&cat=&r=): condivisibili e SSR. */
-const WHEN_PARAM: Record<string, DateWindow> = { oggi: 'today', domani: 'tomorrow', weekend: 'weekend', '7giorni': 'week' };
+/** I filtri vivono nell'URL (?q=&quando=oggi|stasera|domani|weekend|7giorni&dal=&al=&gratis=1&bambini=1&cat=&r=): condivisibili e SSR. */
+const WHEN_PARAM: Record<string, DateWindow> = { oggi: 'today', stasera: 'tonight', domani: 'tomorrow', weekend: 'weekend', '7giorni': 'week' };
 const WHEN_NAME = Object.fromEntries(Object.entries(WHEN_PARAM).map(([k, v]) => [v, k]));
 
 export function filterFromParams(p: URLSearchParams): Filter {
@@ -64,9 +64,9 @@ export function filterToParams(f: Filter): URLSearchParams {
 	return p;
 }
 
-/** Intervallo da cui raggruppare la lista con un filtro di date (Domani, Weekend, 7 giorni, Scegli date); null senza filtro o con «Oggi». */
+/** Intervallo da cui raggruppare la lista con un filtro di date (Domani, Weekend, 7 giorni, Scegli date); null senza filtro, con «Oggi» o «Stasera». */
 export function groupingFor(f: Filter, now: number): Grouping | null {
-	if (f.when === 'any' || f.when === 'today') return null;
+	if (f.when === 'any' || f.when === 'today' || f.when === 'tonight') return null;
 	const range = windowRange(f.when, now, f.from, f.to);
 	return range ? { range, when: f.when } : null;
 }
@@ -79,13 +79,16 @@ export function applyFilter(events: Event[], f: Filter, now: number, origin: Lat
 	return events
 		.filter((e) => {
 			if (e.endTime < now) return false;
-			if (range && !(e.startTime < range[1] && e.endTime > range[0])) return false;
+			// «Stasera» è cosa fare la sera: niente mostre e rassegne lunghe (non sappiamo a che ora chiudono).
+			if (f.when === 'tonight' && e.longRunning) return false;
+			// «Stasera» prende anche chi inizia dalle 18 senza un orario di fine (fine uguale all'inizio).
+			if (range && !(e.startTime < range[1] && (e.endTime > range[0] || (f.when === 'tonight' && e.startTime >= range[0])))) return false;
 			if (f.free && !isFree(e)) return false;
 			if (f.kids && !isForKids(e)) return false;
 			if (f.category && e.category !== f.category) return false;
 			if (q && !deaccent(`${e.title} ${e.shortDescription} ${e.venueName} ${e.address} ${e.city}`).includes(q))
 				return false;
-			return !origin || distanceKm(origin, e) <= f.radiusKm;
+			return !origin || (hasCoords(e) && distanceKm(origin, e) <= f.radiusKm);
 		})
 		.sort(compareEvents(range ? Math.max(now, range[0]) : now));
 }

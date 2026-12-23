@@ -9,7 +9,7 @@
 	import { CATEGORIES, eventPath, isForKids, isFree, PRICE_TYPES, runningLabel, type Event } from '$lib/event';
 	import { isPlainClick, openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
-	import { distanceKm, type LatLng } from '$lib/geo';
+	import { distanceKm, hasCoords, type LatLng } from '$lib/geo';
 	import { imageFallback } from '$lib/imageFallback';
 	import { imageSources } from '$lib/images';
 	import CategoryArt from './CategoryArt.svelte';
@@ -56,7 +56,7 @@
 	const ongoing = $derived(event.startTime < now && event.endTime > now);
 	const startedToday = $derived(shortDate(event.startTime) === shortDate(now));
 	const running = $derived(runningLabel(event));
-	const km = $derived(origin ? distanceKm(origin, event) : null);
+	const km = $derived(origin && hasCoords(event) ? distanceKm(origin, event) : null);
 	const CategoryIcon = $derived(CATEGORY_ICONS[event.category]);
 	const whenText = $derived(
 		running || (ongoing && !startedToday)
