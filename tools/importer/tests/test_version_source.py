@@ -16,12 +16,13 @@ from fake_firestore import FakeFirestore  # noqa: E402
 from test_regione_a_zero import Sequenza  # noqa: E402
 
 COVERAGE = "bundles/coverage"
+REAL_COVERAGE = run.write_coverage
 PRIMA = {"json": ['[{"slug":"molise"}]'], "hash": "h-copertura", "version": 1}
 
 
 def evento(n: int) -> dict:
     return {"id": f"ev{n}", "title": "Concerto in piazza", "startTime": 1_900_000_000_000, "endTime": 1_900_003_600_000, "category": "music",
-            "priceType": "free", "importRegion": "molise", "city": "Montelongo", "province": "CB", "geohash": "srz0000", "sourceUrl": f"https://www.comune.montelongo.cb.it/e/{n}"}
+            "priceType": "free", "importRegion": "molise", "city": "Montelongo", "citySlug": "montelongo", "province": "CB", "geohash": "srz0000", "sourceUrl": f"https://www.comune.montelongo.cb.it/e/{n}"}
 
 
 @pytest.fixture
@@ -43,7 +44,7 @@ def importer(monkeypatch, tmp_path):
     opened: list[int] = []
     monkeypatch.setattr(dbmod, "client", lambda: opened.append(1) or fs)
     coverage_calls: list[int] = []
-    monkeypatch.setattr(run, "write_coverage", lambda *a, **k: coverage_calls.append(1) or 0)
+    monkeypatch.setattr(run, "write_coverage", lambda *a, **k: coverage_calls.append(1) or (0, 0))
     bumps: list[int] = []
     real_bump = bundles.bump_version
     monkeypatch.setattr(bundles, "bump_version", lambda db, now_ms: bumps.append(now_ms) or real_bump(db, now_ms))
@@ -79,6 +80,14 @@ def test_solo_ticketmaster_come_source(importer):
 def test_import_completo_scrive_la_copertura_non_solo_la_version(importer):
     code, _ = importer["main"]("--regione", "molise")
     assert code == 0 and importer["coverage"] == [1] and importer["bumps"] == []
+
+
+def test_le_letture_della_copertura_sono_contate(importer, monkeypatch):
+    monkeypatch.setattr(run, "write_coverage", REAL_COVERAGE)
+    monkeypatch.setattr(run, "write_month_stats", lambda *a, **k: (0, 0))
+    importer["fs"].data[COVERAGE] = {"json": "[]", "hash": "h", "version": 1}  # come i bundle veri: json è una stringa
+    code, stats = importer["main"]("--regione", "molise")
+    assert code == 0 and stats["reads"] == importer["fs"].reads > 0
 
 
 @pytest.mark.parametrize("extra", [("--source", "montelongo"), ("--solo-ticketmaster",)])

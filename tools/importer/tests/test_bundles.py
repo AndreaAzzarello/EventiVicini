@@ -417,3 +417,20 @@ def test_letture_e_scritture_contate_e_budget_anche_nei_nuovi_tentativi():
     out = bundles.write_events(db, [ev(3)], [], NOW, 3)
     assert out["writes"] == db.writes - spent[0][1] == 3  # budget rispettato: i commit falliti non contano
     assert out["reads"] == db.reads - spent[0][0] == 5  # 3 + le 2 riletture (cella e sitemap)
+
+
+def test_letture_esaurite_nessuna_rilettura_dopo_un_conflitto(caplog):
+    db = Race()
+    _sempre_in_conflitto(db)
+    out = bundles.write_events(db, [ev(1)], [], NOW, 100, max_reads=3)
+    db.arm(None)
+    assert out["reads"] == 3
+    assert "budget di letture" in caplog.text and "tentativo" not in caplog.text
+
+
+def test_scritture_esaurite_con_rimozioni_avviso_col_nome(capsys):
+    db = FakeFirestore()
+    bundles.write_events(db, [ev(1), ev(2)], [], NOW, 100)
+    bundles.write_events(db, [], GONE, NOW, 0)
+    out = capsys.readouterr().out
+    assert all(f"::warning title=Bundle non aggiornato::{n}:" in out for n in ("g_u0qa", "c_modena", "sitemap"))

@@ -68,7 +68,9 @@ def reconcile_days(weights: dict[str, int]) -> dict[str, int]:
     return out
 
 
-FLOOR_FACTOR = 1.5  # senza manifest valido il job rilegge tutti i documenti della regione: ~eventi dell'ultimo import + ritirati/passati
+# senza manifest valido il job rilegge tutti i documenti della regione (con i passati) e tutti i bundle toccati: in
+# riconciliazione ~1,95 letture per evento (run 51284681566 e 51008796943), più i bundle, da contare anch'essi nel tetto
+FLOOR_FACTOR = 2.5
 FLOOR_MIN = 50
 
 

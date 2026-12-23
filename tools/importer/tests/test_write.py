@@ -1,5 +1,6 @@
 """Scritture incrementali: hash del contenuto, solo i cambiamenti, limiti di quota."""
 
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -250,3 +251,47 @@ def test_coverage_include_le_citta_con_eventi_anche_senza_fonte_comunale():
     assert doc["comuni"] == [
         {"name": "Bolzano", "slug": "bolzano", "province": "BZ", "lat": 46.5, "lng": 11.36, "events": 3, "alt": "Bozen"},
         {"name": "Trento", "slug": "trento", "province": "TN", "lat": 46.07, "lng": 11.12, "events": 1}]
+
+
+# ---- #171: --max-reads copre anche i bundle ----------------------------------------------------------------------
+
+
+def bev(i: int, **over) -> dict:
+    return event(i, **{"geohash": "u0qa3xyz", "citySlug": f"citta{i}"} | over)
+
+
+def righe(db, name: str) -> dict:
+    return {r[0]: r for r in json.loads(db.data[f"bundles/{name}"]["json"])}
+
+
+def test_bundle_fuori_budget_si_saltano_senza_eccezioni(tmp_path):
+    db, events = FakeFirestore(), [bev(i) for i in range(6)]
+    s = mrun(db, events, tmp_path, with_bundles=True, max_reads=10)  # 1 conteggio + 6 mancanti + 1 manuali: restano 2 bundle
+    assert s["written"] == 6 and db.reads <= 10 and s["reads"] == db.reads
+    assert sorted(p for p in db.data if p.startswith("bundles/")) == ["bundles/g_u0qa", "bundles/sitemap"]
+
+
+@pytest.mark.parametrize("max_reads, fatti", [(6, 3), (3, 0)])
+def test_con_budget_stretto_passano_prima_i_bundle_con_la_rimozione(tmp_path, capsys, max_reads, fatti):
+    db, events = FakeFirestore(), [bev(i) for i in range(3)]
+    kw = {"with_bundles": True, "regions": {"lombardia"}}
+    mrun(db, events, tmp_path, **kw)
+    mrun(db, events[:2], tmp_path, now=DAY2, **kw)  # primo giro senza e2: ancora visibile
+    db.reads = 0
+    s = mrun(db, events[:2], tmp_path, now=DAY2, max_reads=max_reads, **kw)  # 3 letture prima dei bundle
+    assert s["hidden"] == 1 and db.reads <= max_reads
+    nomi = ("sitemap", "g_u0qa", "c_citta2")  # la città con la rimozione passa davanti a c_citta0 e c_citta1
+    assert [n for n in nomi if "e2" not in righe(db, n)] == list(nomi[:fatti])
+    lines = [x for x in capsys.readouterr().out.splitlines() if x.startswith("::warning")]
+    assert len(lines) == 3 - fatti and all(any(n in x for x in lines) for n in nomi[fatti:])
+
+
+def test_manuali_non_letti_la_riga_dell_admin_resta_nel_bundle(tmp_path):
+    db, events = FakeFirestore(), [bev(i) for i in range(3)]
+    mrun(db, events, tmp_path, with_bundles=True)
+    db.data["events/e1"] |= {"source": "manual", "title": "Corretto"}
+    mrun(db, events, tmp_path, now=DAY2, with_bundles=True)
+    assert righe(db, "g_u0qa")["e1"][1] == "Corretto"
+    db.data.update({f"events/u{i}": {"source": "user"} for i in range(20)})  # troppi da leggere nel budget
+    mrun(db, events, tmp_path, now=DAY2, with_bundles=True, max_reads=10)
+    assert righe(db, "g_u0qa")["e1"][1] == "Corretto"
