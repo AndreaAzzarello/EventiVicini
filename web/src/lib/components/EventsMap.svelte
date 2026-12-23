@@ -6,7 +6,7 @@
 	import type { Event } from '$lib/event';
 	import { formatWhen } from '$lib/dates';
 	import { fmtNum } from '$lib/format';
-	import type { LatLng } from '$lib/geo';
+	import { hasCoords, type LatLng } from '$lib/geo';
 	import { baseMap, cssVar, loadLeaflet, type Leaflet } from '$lib/leaflet';
 	import { panNeeded, placePopover, zoomArea, zoomTarget, type Placement, type Reach, type Rect, type Size } from '$lib/mapPopover';
 	import { motionMs } from '$lib/motion';
@@ -34,7 +34,7 @@
 		onlist?: (id: string) => void;
 		/** Apre l'evento nella scheda sovrapposta (genitore con shallow routing). Da 960 px un pin singolo la apre subito; sotto resta l'anteprima. */
 		onopen?: (id: string) => void;
-		/** false (pagina di una città): niente cerchio né punto di partenza, la vista si adatta ai pin. */
+		/** false (pagina di una città): niente cerchio né punto di partenza, la vista si adatta ai pin; senza pin, `radiusKm` attorno a `center`. */
 		showRadius?: boolean;
 	} = $props();
 
@@ -405,7 +405,7 @@
 			interactive: false
 		}).addTo(layer);
 		const zoom = m.getZoom();
-		for (const c of clusterPoints(events, (p) => m.project([p.lat, p.lng], zoom), CELL)) {
+		for (const c of clusterPoints(events.filter(hasCoords), (p) => m.project([p.lat, p.lng], zoom), CELL)) {
 			if (c.items.length === 1) {
 				const e = c.items[0];
 				markers[e.id] = lib
@@ -446,7 +446,10 @@
 		untrack(() => {
 			// Senza animazione: Leaflet scarta un nuovo fitBounds mentre uno zoom è ancora in corso, e la mappa restava sulla vista vecchia.
 			fitting = true;
-			m.fitBounds(lib.latLng(center.lat, center.lng).toBounds(radiusKm * 2000), { padding: [16, 16], animate: false });
+			const points = showRadius ? [] : events.filter(hasCoords).map((e): [number, number] => [e.lat, e.lng]);
+			// 15: un solo punto (o tutti nello stesso) si vede a livello di quartiere, non di edificio.
+			if (points.length) m.fitBounds(lib.latLngBounds(points), { padding: [48, 48], maxZoom: 15, animate: false });
+			else m.fitBounds(lib.latLng(center.lat, center.lng).toBounds(radiusKm * 2000), { padding: [16, 16], animate: false });
 			fitting = false;
 			draw();
 		});

@@ -99,12 +99,6 @@
 	const waiting = $derived(!data.all && !source && touched); // filtro cambiato, lista completa in arrivo
 	const total = $derived(data.all ? data.events.filter((e) => e.endTime >= now).length : data.liveCount);
 
-	// Mappa della città: i pin degli eventi mostrati; senza cerchio, la vista si adatta ai pin.
-	const mapCenter = $derived(
-		visible.length
-			? { lat: visible.reduce((n, e) => n + e.lat, 0) / visible.length, lng: visible.reduce((n, e) => n + e.lng, 0) / visible.length }
-			: { lat: 42.5, lng: 12.5 }
-	);
 	let hovered = $state<string | null>(null);
 	const highlighted = $derived(hovered ?? page.state.event?.id ?? null);
 
@@ -234,12 +228,12 @@
 		</nav>
 	{/if}
 	</div>
-	{#if wide}
+	{#if wide && data.center}
 		<div class="col-map">
 			<EventsMap
 				events={visible}
-				center={mapCenter}
-				radiusKm={0}
+				center={data.center}
+				radiusKm={3}
 				showRadius={false}
 				{highlighted}
 				onhover={(id) => (hovered = id)}

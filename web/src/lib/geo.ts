@@ -14,6 +14,9 @@ export const inItaly = (p: LatLng) => p.lat >= ITALY.latMin && p.lat <= ITALY.la
 /** Centro di partenza finché l'utente non sceglie: i dati iniziali sono nel modenese. */
 export const DEFAULT_PLACE = { lat: 44.6471, lng: 10.9252, label: 'Modena' };
 
+/** Falso per le coordinate mancanti (0, 0) o non numeriche: quegli eventi non entrano nella vista della mappa. */
+export const hasCoords = (p: LatLng) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && (p.lat !== 0 || p.lng !== 0);
+
 export const distanceKm = (a: LatLng, b: LatLng) => distanceBetween([a.lat, a.lng], [b.lat, b.lng]);
 export const geohashOf = (p: LatLng) => geohashForLocation([p.lat, p.lng]);
 
