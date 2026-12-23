@@ -2,6 +2,7 @@ import { HTML_CACHE } from '$lib/server/cache';
 import { error, redirect } from '@sveltejs/kit';
 import { cityPath, slugify } from '$lib/event';
 import { applyFilter, filterFromParams, groupingFor } from '$lib/filters';
+import { hasCoords } from '$lib/geo';
 import { inFeed } from '$lib/ics';
 import { sections } from '$lib/sections';
 import { EMPTY_FILTER } from '$lib/filters';
@@ -39,8 +40,13 @@ export const load = (async ({ params, setHeaders, url }) => {
 	const regionSlug = region ? slugify(region) : '';
 	const regionPage = regionSlug ? await regionCoverage(regionSlug).catch(() => null) : null;
 	const cityAlt = events.find((e) => e.cityAlt)?.cityAlt ?? '';
+	// Centro della mappa senza pin: dalla lista intera, perché nelle città grandi il browser ha solo una pagina già filtrata.
+	const placed = events.filter(hasCoords);
+	const center = placed.length
+		? { lat: placed.reduce((n, e) => n + e.lat, 0) / placed.length, lng: placed.reduce((n, e) => n + e.lng, 0) / placed.length }
+		: await comuneBySlug(params.slug).catch(() => null);
 	// `version`: il browser la rimanda a /api/citta (parametro v) per leggere la stessa lista dell'HTML.
-	const meta = { version, slug: params.slug, capped: events.length >= CITY_LIMIT, city, cityAlt, province, region, regionSlug: regionPage ? regionSlug : '' };
+	const meta = { center, version, slug: params.slug, capped: events.length >= CITY_LIMIT, city, cityAlt, province, region, regionSlug: regionPage ? regionSlug : '' };
 	const now = Date.now();
 	const liveCount = events.filter((e) => e.endTime >= now).length;
 	// Il link al feed compare solo se ci entra qualcosa (si decide sulla lista intera, non sulla pagina di card).

@@ -72,6 +72,17 @@ describe('/citta/[slug]', () => {
 		expect((await run('Lombardia')).regionSlug).toBe('');
 	});
 
+	it('il centro mappa ignora gli eventi senza coordinate; se non ne resta nessuno, il centro del comune', async () => {
+		const { load } = await import('./+page.server');
+		const run = async (...points: [number, number][]) => {
+			override = points.map(([lat, lng], i) => fromData(`p${i}`, { city: 'Modena', citySlug: 'modena', lat, lng, startTime: 1 }));
+			return ((await load({ params: { slug: 'modena' }, setHeaders() {} } as never)) as { center: { lat: number; lng: number } }).center;
+		};
+		expect(await run([45, 10], [0, 0], [46, 12])).toEqual({ lat: 45.5, lng: 11 });
+		expect(await run([0, 0])).toMatchObject({ lat: 44.65, lng: 10.93 });
+		override = null;
+	});
+
 	it("l'alias dei comuni bilingui porta al nome italiano (301) e il titolo li mostra entrambi", async () => {
 		const { load } = await import('./+page.server');
 		override = [];

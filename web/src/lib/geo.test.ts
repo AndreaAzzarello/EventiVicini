@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distanceKm, geohashOf, placeFromNominatim, radiusBounds, snapCoord } from './geo';
+import { distanceKm, geohashOf, hasCoords, placeFromNominatim, radiusBounds, snapCoord } from './geo';
 
 describe('geo', () => {
 	it('geohash di riferimento (stesso vettore del test Python)', () => {
@@ -34,4 +34,9 @@ describe('inItaly', () => {
 		expect(inItaly({ lat: 48.85, lng: 2.35 })).toBe(false); // Parigi
 		expect(inItaly({ lat: 0, lng: 0 })).toBe(false);
 	});
+});
+
+it('hasCoords scarta (0, 0) e le coordinate non finite', () => {
+	expect(hasCoords({ lat: 44.6, lng: 10.9 })).toBe(true);
+	for (const [lat, lng] of [[0, 0], [NaN, 10.9], [44.6, Infinity]]) expect(hasCoords({ lat, lng })).toBe(false);
 });
