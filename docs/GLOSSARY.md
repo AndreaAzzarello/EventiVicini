@@ -6,6 +6,7 @@ Termini del dominio, come li usano codice, interfaccia e documenti. Usa questi, 
 - **Proposta** (`submissions`): evento inviato da un utente, in revisione fino all'approvazione o al rifiuto (con motivo). Dopo l'approvazione l'evento non resta collegato all'autore.
 - **Segnalazione** (`reports`): avviso di chiunque su un evento (illegale, falso o ingannevole, dati personali, altro). Si decide una volta sola: **rimossa** o **respinta**, sempre con una motivazione.
 - **Filtro di data**: finestra temporale scelta dall'utente. **Preset relativi** (`quando=oggi|domani|weekend|7giorni`, seguono il giorno corrente) oppure **periodo** (`dal=AAAA-MM-GG&al=AAAA-MM-GG`, date fisse). Include gli eventi che si **sovrappongono** alla finestra, anche se iniziati prima.
+- **Taglio**: filtro fisso che fa di una pagina città una pagina di atterraggio: `bambini`, `gratis` o `weekend` (`/citta/<slug>/<taglio>`).
 - **Orizzonte**: giorni in avanti per cui l'importer carica eventi (`run.py --horizon-days`, 60 di default e quello dell'import vero; `activate.py` usa 45 solo per l'attivazione dei comuni); il selettore di date arriva a 60 giorni.
 - **Luogo**: comune o zona scelti dall'utente per cercare. La **posizione esatta** non lascia mai il dispositivo.
 - **Cluster di rete**: più siti dei Comuni sullo stesso hosting (stessa subnet /24) che non rispondono al runner insieme. Si gestisce a livello di subnet con due **sentinelle**, senza parcheggiare i singoli host (`clusters.py`).

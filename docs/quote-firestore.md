@@ -17,6 +17,7 @@ Colonne «dopo (bundle)» e «richieste» rimisurate il 2026-12-22. Non rimisura
 | `/api/events` (stessa chiave della home) | 7 / 500 | 11 | 2 |
 | `/api/places` | 4 / 4 | 1 | 1 |
 | `/citta/modena` | 4 / 201 | 2 (copertura + città) | 2 |
+| `/citta/modena/bambini`, `/gratis`, `/weekend` | - | 2 (stessa voce di cache di `/citta/modena`: dopo la pagina, 0) | 2 |
 | `/citta/modena/calendario.ics` | - | 2 (stessa voce di cache di `/citta/modena`: dopo la pagina, 0) | 2 |
 | `/regione/emilia-romagna` | 3 / 3 | 3 | 2 |
 | `/eventi/[slug]` | 1 / 1 | 1 | 1 |

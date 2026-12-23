@@ -64,7 +64,7 @@
 	] as const;
 	const active = (href: string) => page.url.pathname.startsWith(href);
 	// Lista + mappa: header e footer seguono la larghezza del contenuto (token --w-wide)
-	const wide = $derived(['/', '/citta/[slug]', '/regione/[slug]'].includes(page.route.id ?? ''));
+	const wide = $derived(['/', '/citta/[slug]', '/citta/[slug]/[taglio=taglio]', '/regione/[slug]'].includes(page.route.id ?? ''));
 </script>
 
 <svelte:head>

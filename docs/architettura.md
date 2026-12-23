@@ -41,7 +41,7 @@ Punti chiave:
 ```
 web/
   src/
-    routes/            pagine e API: /, /eventi/[slug], /citta/[slug], /proponi,
+    routes/            pagine e API: /, /eventi/[slug], /citta/[slug] (e /[taglio]), /proponi,
                        /preferiti, /account, /accedi, /admin, /privacy, /termini,
                        /api/events, /api/geocode, sitemap.xml, robots.txt, /offline,
                        /admin/statistiche, /admin/stile

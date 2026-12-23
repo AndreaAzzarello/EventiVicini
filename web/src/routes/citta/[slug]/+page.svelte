@@ -2,8 +2,9 @@
 	import Calendar from '@lucide/svelte/icons/calendar';
 	import Map from '@lucide/svelte/icons/map';
 	import { onMount, setContext, untrack } from 'svelte';
-	import { replaceState } from '$app/navigation';
+	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import BreadcrumbLd from '$lib/components/BreadcrumbLd.svelte';
 	import EventList from '$lib/components/EventList.svelte';
 	import EventsMap from '$lib/components/EventsMap.svelte';
 	import SocialReportRow from '$lib/components/SocialReportRow.svelte';
@@ -17,6 +18,7 @@
 	import { openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { sections } from '$lib/sections';
+	import { TAGLI, extraParams, keepsTaglio, taglioParams, withTaglio } from '$lib/tagli';
 
 	/** Card per pagina: lo stesso numero del server (routes/citta/[slug]/+page.server.ts). */
 	const PAGE_SIZE = 24;
@@ -41,8 +43,25 @@
 	const name = $derived(data.cityAlt ? `${data.city} / ${data.cityAlt}` : data.city);
 	const where = $derived(data.province ? `${name} (${data.province})` : name);
 	// Stessi filtri della home (data, gratis, bambini, categoria) nell'URL; il raggio qui non c'è: il luogo è la città.
-	let filter = $state<Filter>(filterFromParams(page.url.searchParams));
-	const query = $derived(filterToParams(filter).toString());
+	// Sulle pagine taglio (#21) il filtro del taglio è implicito nel percorso.
+	const fromUrl = () => withTaglio(filterFromParams(page.url.searchParams), data.taglio);
+	let filter = $state<Filter>(fromUrl());
+	const query = $derived(filterToParams(filter).toString()); // per i link alla home: con il taglio
+	const urlQuery = $derived(extraParams(filter, data.taglio).toString()); // per l'URL di questa pagina: senza
+	const taglio = $derived(data.taglio ? TAGLI[data.taglio] : null);
+	const h1 = $derived(data.landing?.h1 ?? `Eventi a ${name}`);
+	const otherTagli = $derived(data.tagli.filter((t) => t !== data.taglio));
+	// A taglio vuoto il link alla città sta già nello stato vuoto.
+	const backToCity = $derived(!!data.taglio && data.landing?.count !== 0);
+	const cityHref = $derived(`/citta/${data.slug}`);
+	const crumbs = $derived.by(() => {
+		const url = (path: string) => siteUrl() + path;
+		const out: [string, string][] = [['Eventi Vicini', url('/')]];
+		if (data.regionSlug) out.push([data.region, url(`/regione/${data.regionSlug}`)]);
+		out.push([name, url(cityHref)]);
+		if (data.taglio && taglio) out.push([taglio.link, url(`${cityHref}/${data.taglio}`)]);
+		return out;
+	});
 	// Feed iCal della città: webcal:// apre l'abbonamento nell'app calendario, https scarica il file.
 	const feedPath = $derived(`/citta/${data.slug}/calendario.ics`);
 	const feedSubscribe = $derived(siteUrl().replace(/^https?:/, 'webcal:') + feedPath);
@@ -63,6 +82,7 @@
 		untrack(() => {
 			extra = 0;
 			touched = false;
+			filter = fromUrl(); // da un taglio a un altro il componente si riusa
 		});
 	});
 	const source = $derived<Event[] | null>(data.all ? data.events : full);
@@ -109,39 +129,53 @@
 		if (full) extra += PAGE_SIZE;
 	}
 	function setFilter(f: Filter) {
+		// Tolto o cambiato il filtro del taglio: si torna alla pagina città con i filtri rimasti.
+		if (data.taglio && !keepsTaglio(f, data.taglio)) {
+			const rest = filterToParams(f).toString();
+			goto(rest ? `${cityHref}?${rest}` : cityHref, { noScroll: true });
+			return;
+		}
 		filter = f;
 		touched = true;
 		extra = 0;
-		const q = filterToParams(f).toString();
+		const q = extraParams(f, data.taglio).toString();
 		replaceState(q ? `?${q}` : page.url.pathname, page.state);
 		if (!data.all) ensureAll();
 	}
 	const pageHref = (n: number) => {
-		const q = [query, n > 1 ? `pagina=${n}` : ''].filter(Boolean).join('&');
+		const q = [urlQuery, n > 1 ? `pagina=${n}` : ''].filter(Boolean).join('&');
 		return `${page.url.pathname}${q ? `?${q}` : ''}`;
 	};
 </script>
 
 <Seo
-	title={data.pagina > 1 ? `Eventi a ${name} · pagina ${data.pagina}` : `Eventi a ${name}`}
-	description={`${fmtNum(data.liveCount)} eventi in programma a ${where}${data.region ? `, ${data.region}` : ''}: concerti, sagre, mostre, mercatini e attività per bambini.`}
+	title={data.pagina > 1 ? `${h1} · pagina ${data.pagina}` : h1}
+	description={data.landing?.description ?? `${fmtNum(data.liveCount)} eventi in programma a ${where}${data.region ? `, ${data.region}` : ''}: concerti, sagre, mostre, mercatini e attività per bambini.`}
 	path={data.pagina > 1 ? `${page.url.pathname}?pagina=${data.pagina}` : page.url.pathname}
+	noindex={data.landing?.noindex}
 />
+
+<BreadcrumbLd {crumbs} />
 
 <div class="container narrow wide city">
 	<nav class="crumbs" aria-label="Percorso">
 		<a href="/">Eventi Vicini</a> <span aria-hidden="true">›</span>
 		{#if data.regionSlug}<a href={`/regione/${data.regionSlug}`}>{data.region}</a> <span aria-hidden="true">›</span>
 		{:else if data.region}<span>{data.region}</span> <span aria-hidden="true">›</span>{/if}
-		<span aria-current="page">{name}</span>
+		{#if taglio}
+			<a href={cityHref}>{name}</a> <span aria-hidden="true">›</span>
+			<span aria-current="page">{taglio.link}</span>
+		{:else}
+			<span aria-current="page">{name}</span>
+		{/if}
 	</nav>
-	<h1>Eventi a {name}</h1>
+	<h1>{h1}</h1>
 	<p class="muted lead">
-		{totalFiltered === 1 ? 'Un evento in programma' : `${fmtNum(totalFiltered)} eventi in programma`}{total !== totalFiltered ? ` (di ${fmtNum(total)})` : ''} a {where}.{#if data.capped}
-		Qui mostriamo i primi {fmtNum(total)}: <a href={`/?luogo=${data.slug}`}>vedili tutti nella ricerca</a>.{/if}
+		{#if taglio}{totalFiltered === 1 ? taglio.one : `${fmtNum(totalFiltered)} ${taglio.many}`}{:else}{totalFiltered === 1 ? 'Un evento in programma' : `${fmtNum(totalFiltered)} eventi in programma`}{/if}{!data.taglio && total !== totalFiltered ? ` (di ${fmtNum(total)})` : ''} a {where}.{#if data.capped}
+		Qui mostriamo i primi {fmtNum(total)}: <a href={`/?luogo=${data.slug}${data.taglio ? `&${taglioParams(data.taglio)}` : ''}`}>vedili tutti nella ricerca</a>.{/if}
 	</p>
 	<p class="map-link"><a class="btn btn-sm" href={`/?luogo=${data.slug}&vista=mappa${query ? `&${query}` : ''}`}><Map size={16} aria-hidden="true" /> Vedi sulla mappa</a></p>
-	{#if data.feed}
+	{#if data.feed && !data.taglio}
 		<div class="feed">
 			<p class="feed-links">
 				<a class="btn btn-sm" href={feedSubscribe}><Calendar size={16} aria-hidden="true" /> Aggiungi al tuo calendario</a>
@@ -156,10 +190,16 @@
 	<EventList events={visible} {now} {counts} {origin} {grouping} loading={waiting} {highlighted} onhover={(id) => (hovered = id)}>
 		{#snippet inline()}<SocialReportRow />{/snippet}
 		{#snippet empty()}
-			{#if total > 0}
+			{#if taglio && data.landing?.count === 0 && total > 0}
+				<h2>{taglio.empty(data.city)}</h2>
+				{#if data.landing.next}
+					<p><a href={`${cityHref}?dal=${data.landing.next.from}&al=${data.landing.next.to}`}>Guarda il weekend successivo</a></p>
+				{/if}
+				<a class="btn" href={cityHref}>Tutti gli eventi a {data.city}</a>
+			{:else if total > 0}
 				<h2>Niente con questi filtri</h2>
 				<p class="muted">A {data.city} ci sono {fmtNum(total)} eventi: prova a togliere qualche filtro.</p>
-				<button class="btn" onclick={() => setFilter(EMPTY_FILTER)}>Azzera i filtri</button>
+				<button class="btn" onclick={() => setFilter(withTaglio(EMPTY_FILTER, data.taglio))}>Azzera i filtri</button>
 			{:else}
 				<h2>Per ora niente in programma</h2>
 				<p class="muted">Conosci un evento a {data.city}? <a href="/proponi?da=social">Segnalalo</a>.</p>
@@ -181,6 +221,17 @@
 				{#if data.pagina < data.pages}<a href={pageHref(data.pagina + 1)} rel="next">Pagina successiva</a>{/if}
 			</nav>
 		{/if}
+	{/if}
+	{#if backToCity || otherTagli.length}
+		<nav class="related" aria-labelledby="related-title">
+			<h2 id="related-title">Guarda anche</h2>
+			<ul>
+				{#if backToCity}<li><a class="chip" href={cityHref}>Tutti gli eventi a {data.city}</a></li>{/if}
+				{#each otherTagli as t (t)}
+					<li><a class="chip" href={`${cityHref}/${t}`}>{TAGLI[t].link}</a></li>
+				{/each}
+			</ul>
+		</nav>
 	{/if}
 	</div>
 	{#if wide}
@@ -251,6 +302,17 @@
 	.feed-note {
 		margin: var(--space-1) 0 0;
 		font-size: var(--text-sm);
+	}
+	.related {
+		margin: var(--space-5) 0 0;
+	}
+	.related ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		list-style: none;
+		margin: 0;
+		padding: 0;
 	}
 	.more {
 		margin: var(--space-4) 0 0;
