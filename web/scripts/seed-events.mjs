@@ -122,7 +122,10 @@ export function seedEvents(now, { xss = false, big = false, bench = false } = {}
 			priceType: 'premium',
 			startTime: at(-2, 10),
 			endTime: at(20, 19),
-			venueName: 'Palazzo d’Accursio'
+			venueName: 'Palazzo d’Accursio',
+			// biglietti fuori vendita (#169): e2e/event-panel.spec.ts
+			ticketUrl: 'https://example.org/biglietti-mostra',
+			tags: ['offsale']
 		}),
 		ev('seedRoma', 'roma', { title: 'Concerto all’Auditorium', category: 'music', priceType: 'premium', startTime: at(4, 20), endTime: at(4, 23) }),
 		ev('seedLecce', 'lecce', { title: 'Festa del barocco leccese', category: 'culture', startTime: at(5, 18), endTime: at(5, 23) }),

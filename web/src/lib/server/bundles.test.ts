@@ -60,6 +60,19 @@ describe('rowToEvent: infoUrl (#74)', () => {
 	});
 });
 
+describe('rowToEvent: ticketUrl (#169)', () => {
+	const row = (n: number, ticketUrl: string) => FIELDS.slice(0, n).map((f) => ({ id: 'a1', title: 'Jazz', ticketUrl, tags: ['offsale'] })[f] ?? '');
+	it('riga nuova: link ai biglietti e tag offsale', () => {
+		expect(rowToEvent(row(FIELDS.length, 'https://biglietti.it/x'))).toMatchObject({ ticketUrl: 'https://biglietti.it/x', tags: ['offsale'] });
+	});
+	it('riga di un bundle scritto prima (25 campi): nessun link', () => {
+		expect(rowToEvent(row(25, 'https://biglietti.it/x')).ticketUrl).toBe('');
+	});
+	it('schema non http(s): scartato', () => {
+		expect(rowToEvent(row(FIELDS.length, 'javascript:alert(1)')).ticketUrl).toBe('');
+	});
+});
+
 describe('rowToEvent: scale piccole (#95)', () => {
 	const cols = (n: number) => FIELDS.slice(0, n).map((f) => ({ id: 'a1', title: 'Jazz', startTime: 1, endTime: 2, category: 'music', imageUrl: 'https://c.it/image-800-aa.jpeg' })[f] ?? '');
 	it('riga nuova: mini e preview', () => {
