@@ -28,6 +28,7 @@ const ROUTES = [
 	'/regione/emilia-romagna',
 	'/api/events?lat=44.65&lng=10.93&r=25',
 	'/api/places',
+	'/citta/modena/gratis',
 	'/sitemap.xml'
 ];
 const PROFILE_ROUTE = process.env.BENCH_PROFILE_ROUTE ?? '/?luogo=modena';

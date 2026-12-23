@@ -4,6 +4,9 @@ import { cityPath, slugify } from '$lib/event';
 import { applyFilter, filterFromParams, groupingFor } from '$lib/filters';
 import { inFeed } from '$lib/ics';
 import { sections } from '$lib/sections';
+import { EMPTY_FILTER } from '$lib/filters';
+import { indexable, indexableTagli, nextWeekend, taglioDescription, taglioParams, withTaglio, type Taglio } from '$lib/tagli';
+import { taglioH1 } from '$lib/server/tagli';
 import { comuneBySlug } from '$lib/server/comuneSlug';
 import { coverage, eventsInCityList, regionCoverage } from '$lib/server/firestore';
 import type { PageServerLoad } from './$types';
@@ -13,8 +16,10 @@ const PAGE_SIZE = 24;
 /** Stesso tetto di eventsInCity (limit = 100): se la lista lo raggiunge, gli eventi in più non sono qui (la home li mostra). */
 const CITY_LIMIT = 100;
 
-export const load: PageServerLoad = async ({ params, setHeaders, url }) => {
+export const load = (async ({ params, setHeaders, url }) => {
 	if (params.slug !== slugify(params.slug)) error(404, 'Città non trovata');
+	// Stessa load per /citta/<slug> e /citta/<slug>/<taglio> (matcher in src/params/taglio.ts).
+	const taglio = (params as { taglio?: Taglio }).taglio;
 	const { events, complete, version } = await eventsInCityList(params.slug);
 	// Senza eventi non sappiamo nemmeno il nome della città: 404 vero, non una pagina vuota indicizzata.
 	if (!events.length) {
@@ -22,9 +27,9 @@ export const load: PageServerLoad = async ({ params, setHeaders, url }) => {
 		const alias = (await coverage().catch(() => [])).flatMap((r) => r.comuni).find(
 			(c) => c.alt && [c.alt, `${c.name} ${c.alt}`, `${c.alt} ${c.name}`].some((n) => slugify(n) === params.slug)
 		);
-		if (alias) redirect(301, cityPath(alias.slug));
+		if (alias) redirect(301, cityPath(alias.slug) + (taglio ? `/${taglio}` : ''));
 		// Comune vero ma senza eventi propri: 302 (non 301) perché domani potrebbe averne; la home mostra gli eventi vicini.
-		if (await comuneBySlug(params.slug)) redirect(302, `/?luogo=${params.slug}`);
+		if (await comuneBySlug(params.slug)) redirect(302, `/?luogo=${params.slug}${taglio ? `&${taglioParams(taglio)}` : ''}`);
 		error(404, 'Nessun evento in programma per questa città.');
 	}
 	// Lista possibilmente parziale (import a metà, query fallita, vuoto sospetto): niente cache del bordo né del browser, come la home.
@@ -40,11 +45,28 @@ export const load: PageServerLoad = async ({ params, setHeaders, url }) => {
 	const liveCount = events.filter((e) => e.endTime >= now).length;
 	// Il link al feed compare solo se ci entra qualcosa (si decide sulla lista intera, non sulla pagina di card).
 	const feed = events.some((e) => inFeed(e, now));
+	// Tagli: link solo verso pagine indicizzabili. Con una lista parziale non si deduce nessun noindex.
+	const tagli = indexableTagli(events, now);
+	const where = `${cityAlt ? `${city} / ${cityAlt}` : city}${province ? ` (${province})` : ''}`;
+	let landing = null;
+	if (taglio) {
+		const next = nextWeekend(now);
+		const matching = applyFilter(events, withTaglio(EMPTY_FILTER, taglio), now, null);
+		landing = {
+			h1: taglioH1(taglio, cityAlt ? `${city} / ${cityAlt}` : city, now),
+			description: taglioDescription(taglio, matching, where),
+			count: matching.length,
+			noindex: complete && !indexable(events, taglio, now),
+			// Stato vuoto del weekend: si rimanda al successivo, se ha qualcosa.
+			next: taglio === 'weekend' && applyFilter(events, { ...EMPTY_FILTER, when: 'range', ...next }, now, null).length ? next : null
+		};
+	}
+	const common = { ...meta, feed, taglio, tagli, landing };
 	// Città piccola: tutto nell'HTML, il browser filtra come sempre.
-	if (liveCount <= PAGE_SIZE) return { ...meta, feed, events, all: true, total: liveCount, liveCount, pagina: 1, pages: 1, sectionCounts: null };
+	if (liveCount <= PAGE_SIZE) return { ...common, events, all: true, total: liveCount, liveCount, pagina: 1, pages: 1, sectionCounts: null };
 
-	// Città grande: la pagina ?pagina=N della lista già filtrata (filtri dell'URL) e ordinata per sezioni.
-	const filter = filterFromParams(url.searchParams);
+	// Città grande: la pagina ?pagina=N della lista già filtrata (filtri dell'URL, più il taglio) e ordinata per sezioni.
+	const filter = withTaglio(filterFromParams(url.searchParams), taglio);
 	const groups = sections(applyFilter(events, filter, now, null), now, groupingFor(filter, now));
 	const list = groups.flatMap((g) => g.events);
 	const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
@@ -57,5 +79,5 @@ export const load: PageServerLoad = async ({ params, setHeaders, url }) => {
 		redirect(302, to.pathname + to.search);
 	}
 	const sectionCounts = Object.fromEntries(groups.map((g) => [g.key, g.events.length]));
-	return { ...meta, feed, events: list.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE), all: false, total: list.length, liveCount, pagina, pages, sectionCounts };
-};
+	return { ...common, events: list.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE), all: false, total: list.length, liveCount, pagina, pages, sectionCounts };
+}) satisfies PageServerLoad;

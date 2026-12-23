@@ -105,6 +105,11 @@ const ROUTES: { label: string; run: Run; maxReads: number; maxRequests: number; 
 		run: async () => (await import('../../routes/citta/[slug]/+page.server')).load({ ...ev('/citta/modena'), params: { slug: 'modena' } } as never),
 		maxReads: 3, maxRequests: 3, maxWorst: 3
 	},
+	...['bambini', 'gratis', 'weekend'].map((taglio) => ({
+		label: `/citta/modena/${taglio}`,
+		run: async () => (await import('../../routes/citta/[slug]/+page.server')).load({ ...ev(`/citta/modena/${taglio}`), params: { slug: 'modena', taglio } } as never),
+		maxReads: 3, maxRequests: 3, maxWorst: 3
+	})),
 	{
 		label: '/api/citta/modena',
 		run: async () => (await import('../../routes/api/citta/[slug]/+server')).GET({ ...ev('/api/citta/modena'), params: { slug: 'modena' } } as never),
@@ -183,6 +188,15 @@ describe.skipIf(!HOST)('letture per rotta (emulatore)', () => {
 		await page({ ...ev('/citta/modena'), params: { slug: 'modena' } } as never);
 		stats = { reads: 0, requests: 0, worst: 0 };
 		await feed({ ...ev('/citta/modena/calendario.ics'), params: { slug: 'modena' } } as never);
+		expect(stats.requests).toBe(0);
+	});
+
+	it('pagina città e poi un taglio: stessa voce di cache, zero richieste in più', async () => {
+		vi.resetModules();
+		const page = (await import('../../routes/citta/[slug]/+page.server')).load;
+		await page({ ...ev('/citta/modena'), params: { slug: 'modena' } } as never);
+		stats = { reads: 0, requests: 0, worst: 0 };
+		await page({ ...ev('/citta/modena/gratis'), params: { slug: 'modena', taglio: 'gratis' } } as never);
 		expect(stats.requests).toBe(0);
 	});
 

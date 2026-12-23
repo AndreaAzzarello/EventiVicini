@@ -6,7 +6,7 @@ const walk = (d: string): string[] =>
 	readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
 
 // Contenuti statici sicuri: path SVG fissi di Icon e JSON-LD (serializzato e con '<' escapato).
-const ALLOWED = ['Icon.svelte', 'eventi/[slug]/+page.svelte'];
+const ALLOWED = ['Icon.svelte', 'eventi/[slug]/+page.svelte', 'components/BreadcrumbLd.svelte'];
 
 describe('sicurezza', () => {
 	it('nessun {@html} con dati utente o evento', () => {

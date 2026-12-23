@@ -102,3 +102,58 @@ describe('/citta/[slug]', () => {
 		expect(slugify('Aoste')).toBe('aoste');
 	});
 });
+
+describe('/citta/[slug]/[taglio] (#21)', () => {
+	type Landing = { tagli: string[]; total: number; events: { id: string }[]; landing: { h1: string; noindex: boolean; count: number } };
+	const at = Date.now() + 2 * 86_400_000;
+	const mk = (id: string, priceType: string) => fromData(id, { city: 'Lecco', citySlug: 'lecco', province: 'LC', priceType, startTime: at, endTime: at + 1000 });
+	const list = (free: number, paid: number) => [
+		...Array.from({ length: free }, (_, i) => mk(`f${i}`, 'free')),
+		...Array.from({ length: paid }, (_, i) => mk(`p${i}`, 'premium'))
+	];
+	const run = async (query = '', slug = 'lecco', taglio = 'gratis') => {
+		const { load } = await import('./+page.server');
+		const url = new URL(`https://x.it/citta/${slug}/${taglio}${query}`);
+		return (await load({ params: { slug, taglio }, url, setHeaders() {} } as never)) as unknown as Landing;
+	};
+
+	it('città piccola: conteggio, h1 e noindex sono decisi sul server', async () => {
+		override = list(3, 3);
+		const r = await run();
+		expect([r.landing.h1, r.landing.count, r.landing.noindex, r.tagli]).toEqual(['Eventi gratis a Lecco', 3, false, ['gratis']]);
+		override = list(2, 3);
+		expect((await run()).landing.noindex).toBe(true);
+		override = null;
+	});
+
+	it('lista incompleta: nessun noindex dedotto', async () => {
+		override = list(1, 0);
+		complete = false;
+		expect((await run()).landing.noindex).toBe(false);
+		complete = true;
+		override = null;
+	});
+
+	it('città grande: la pagina è filtrata dal taglio, che vince sull’URL', async () => {
+		override = list(30, 10);
+		const r = await run('?pagina=2');
+		expect([r.total, r.events.length]).toEqual([30, 6]);
+		expect(r.events.every((e) => e.id.startsWith('f'))).toBe(true);
+		// orario fisso: mercoledì, eventi di sabato
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-12-23T12:00:00+01:00'));
+		const sat = Date.parse('2026-12-26T10:00:00+01:00');
+		override = Array.from({ length: 30 }, (_, i) => fromData(`s${i}`, { city: 'Lecco', citySlug: 'lecco', startTime: sat, endTime: sat + 1000 }));
+		expect((await run('?quando=oggi', 'lecco', 'weekend')).total).toBe(30);
+		vi.useRealTimers();		override = null;
+	});
+
+	it('alias e comune senza eventi conservano il taglio', async () => {
+		override = [];
+		await expect(run('', 'bozen')).rejects.toMatchObject({ status: 301, location: '/citta/bolzano/gratis' });
+		await expect(run('', 'modena')).rejects.toMatchObject({ status: 302, location: '/?luogo=modena&gratis=1' });
+		await expect(run('', 'modena', 'weekend')).rejects.toMatchObject({ status: 302, location: '/?luogo=modena&quando=weekend' });
+		await expect(run('', 'cittainventata')).rejects.toMatchObject({ status: 404 });
+		override = null;
+	});
+});
