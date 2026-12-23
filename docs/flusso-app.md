@@ -150,6 +150,7 @@ Dettagli sul formato in [schema-dati.md](schema-dati.md#bundle-coverage-e-versio
 
 - Se l'HTML era parziale, il browser scarica la lista completa da `/api/events?lat=&lng=&r=&v=` (`load` in `web/src/routes/+page.svelte`). La pagina città fa lo stesso con `/api/citta/<slug>?v=` per «Mostra altri».
 - Risposte complete: `API_CACHE` (`public, max-age=60, s-maxage=300, stale-while-revalidate=600`). Liste che possono essere parziali: `no-store` (`web/src/routes/api/events/+server.ts`, `web/src/routes/api/citta/[slug]/+server.ts`).
+- Feed iCal: `web/src/routes/citta/[slug]/calendario.ics/+server.ts` usa la stessa lista di `/citta/<slug>` e `buildCityIcs` (`web/src/lib/ics.ts`); cosa entra è in `inFeed` (ADR 0005: niente proposte degli utenti, Ticketmaster o fonti senza licenza, anche se l'evento è stato modificato dall'admin). Lista vuota e incompleta o Firestore in errore: 503.
 - Filtri e vista restano nell'URL con `replaceState` (`syncUrl`), senza nuove voci nella cronologia: `quando`, `dal`/`al`, `r` e `vista=mappa`.
 
 ### Ricerca del luogo

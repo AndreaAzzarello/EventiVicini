@@ -2,6 +2,7 @@ import { HTML_CACHE } from '$lib/server/cache';
 import { error, redirect } from '@sveltejs/kit';
 import { cityPath, slugify } from '$lib/event';
 import { applyFilter, filterFromParams, groupingFor } from '$lib/filters';
+import { inFeed } from '$lib/ics';
 import { sections } from '$lib/sections';
 import { comuneBySlug } from '$lib/server/comuneSlug';
 import { coverage, eventsInCityList, regionCoverage } from '$lib/server/firestore';
@@ -37,8 +38,10 @@ export const load: PageServerLoad = async ({ params, setHeaders, url }) => {
 	const meta = { version, slug: params.slug, capped: events.length >= CITY_LIMIT, city, cityAlt, province, region, regionSlug: regionPage ? regionSlug : '' };
 	const now = Date.now();
 	const liveCount = events.filter((e) => e.endTime >= now).length;
+	// Il link al feed compare solo se ci entra qualcosa (si decide sulla lista intera, non sulla pagina di card).
+	const feed = events.some((e) => inFeed(e, now));
 	// Città piccola: tutto nell'HTML, il browser filtra come sempre.
-	if (liveCount <= PAGE_SIZE) return { ...meta, events, all: true, total: liveCount, liveCount, pagina: 1, pages: 1, sectionCounts: null };
+	if (liveCount <= PAGE_SIZE) return { ...meta, feed, events, all: true, total: liveCount, liveCount, pagina: 1, pages: 1, sectionCounts: null };
 
 	// Città grande: la pagina ?pagina=N della lista già filtrata (filtri dell'URL) e ordinata per sezioni.
 	const filter = filterFromParams(url.searchParams);
@@ -54,5 +57,5 @@ export const load: PageServerLoad = async ({ params, setHeaders, url }) => {
 		redirect(302, to.pathname + to.search);
 	}
 	const sectionCounts = Object.fromEntries(groups.map((g) => [g.key, g.events.length]));
-	return { ...meta, events: list.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE), all: false, total: list.length, liveCount, pagina, pages, sectionCounts };
+	return { ...meta, feed, events: list.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE), all: false, total: list.length, liveCount, pagina, pages, sectionCounts };
 };

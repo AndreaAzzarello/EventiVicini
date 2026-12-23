@@ -17,6 +17,7 @@ Colonne «dopo (bundle)» e «richieste» rimisurate il 2026-12-22. Non rimisura
 | `/api/events` (stessa chiave della home) | 7 / 500 | 11 | 2 |
 | `/api/places` | 4 / 4 | 1 | 1 |
 | `/citta/modena` | 4 / 201 | 2 (copertura + città) | 2 |
+| `/citta/modena/calendario.ics` | - | 2 (stessa voce di cache di `/citta/modena`: dopo la pagina, 0) | 2 |
 | `/regione/emilia-romagna` | 3 / 3 | 3 | 2 |
 | `/eventi/[slug]` | 1 / 1 | 1 | 1 |
 | `/sitemap.xml` | 14 / 504 | 1 con `bundles/sm_index`, 3 senza | 1 o 3 |
@@ -71,6 +72,7 @@ Dove `Q` è il numero di query (da 2 a 18, due per intervallo dopo deduplica). I
 
 - **Memoria dell'isolate e Cache API** (per data center): liste 3 ore, evento e copertura 1 ora, sitemap 12 ore. Chiavi: `near:version:lat,lng,km` (home e `/api/events`), `city:version:slug:limit`, `weekend:version`, `upcoming:n`, `event:id`. In memoria al massimo circa 300 voci, via la più vecchia.
 - **Cache HTTP delle pagine**: `public, max-age=60, s-maxage=300, stale-while-revalidate=60` (`HTML_CACHE`) su home, città, regione ed evento.
+- **Cache HTTP del feed `/citta/<slug>/calendario.ics`**: `public, max-age=3600, s-maxage=3600` (l'URL è fisso, senza `v`); `no-store` se la lista è incompleta.
 - **Cache HTTP di `/api/events`**: `max-age=60, s-maxage=300, stale-while-revalidate=600` (`no-store` se la lista è incompleta; gli errori sono 5xx e non si memorizzano). Il browser aggiunge `v=<version dei dati>` all'URL, così bordo e browser cambiano voce a ogni import e il conteggio dell'HTML coincide con la lista. Le coordinate sono arrotondate a 0,05° (circa 5 km), quindi molti utenti condividono la stessa chiave.
 - **Cache HTTP di `/api/citta/<slug>` e di `/citta/<slug>`**: come `/api/events` (`API_CACHE` e `HTML_CACHE`, `no-store` se la lista è incompleta). La pagina porta la `version` dei dati e «Mostra altri» chiede `/api/citta/<slug>?v=<version>`. Un import con `--source` riscrive i bundle delle liste e aggiorna solo `version` su `bundles/coverage` (1 scrittura), così la webapp non serve la lista vecchia fino a 3 ore.
 

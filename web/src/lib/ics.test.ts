@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fromData } from './event';
 import { romeTime } from './dates';
-import { buildIcs, foldLine } from './ics';
+import { buildCityIcs, buildIcs, foldLine, inFeed } from './ics';
 import { xssDue, xssUno } from './hostileEvents';
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -106,5 +106,122 @@ describe('buildIcs: contenuto ostile (payload di xssUno/xssDue)', () => {
 		const e = fromData('cr', { title: 'A\rBEGIN:VEVENT\rSUMMARY:x', shortDescription: 'p\rq', venueName: 'v\ru', startTime: 1, endTime: 2, lat: 44, lng: 10 });
 		const out = buildIcs(e, 'https://x.it/e');
 		expect(out.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+	});
+});
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 10, 1, 9);
+const COMUNE = 'https://www.comune.alghero.ss.it/eventi/festa'; // host in fonti-licenze.ts: CC BY 4.0
+const feedEvent = (id: string, over: Record<string, unknown> = {}) =>
+	fromData(id, { title: `Evento ${id}`, startTime: NOW + DAY, endTime: NOW + DAY + 3_600_000, venueName: 'Piazza', address: 'Via Roma 1', city: 'Alghero', lat: 40.5, lng: 8.3, source: 'scraper', sourceUrl: COMUNE, ...over });
+const logicalLines = (s: string) => s.replace(/\r\n /g, '').split('\r\n').filter(Boolean);
+const feed = (events: ReturnType<typeof feedEvent>[]) => buildCityIcs(events, 'Alghero', (e) => `https://x.it/eventi/e-${e.id}`, NOW);
+const uids = (ics: string) => logicalLines(ics).filter((l) => l.startsWith('UID:')).map((l) => l.slice(4).split('@')[0]);
+
+/** Controlli RFC 5545 senza dipendenze: CRLF, 75 ottetti, blocchi annidati e chiusi, un componente almeno. */
+function expectValid(ics: string) {
+	expect(ics.endsWith('\r\n')).toBe(true);
+	expect(ics.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+	expect(ics.split('\r\n').every((l) => bytes(l) <= 75)).toBe(true);
+	const stack: string[] = [];
+	let components = 0;
+	for (const l of logicalLines(ics)) {
+		expect(l).toMatch(/^[A-Z][A-Z0-9-]*[;:]/);
+		if (l.startsWith('BEGIN:')) {
+			if (stack.length === 1) components++;
+			stack.push(l.slice(6));
+		} else if (l.startsWith('END:')) expect(stack.pop()).toBe(l.slice(4));
+	}
+	expect(stack).toEqual([]);
+	expect(components).toBeGreaterThan(0);
+}
+
+describe('buildCityIcs', () => {
+	it('formato, nome del calendario, rinfresco, UID stabili', () => {
+		const ics = feed([feedEvent('a'), feedEvent('b')]);
+		expectValid(ics);
+		const lines = logicalLines(ics);
+		expect(lines).toContain('X-WR-CALNAME:Eventi a Alghero · Eventi Vicini');
+		expect(lines).toContain('NAME:Eventi a Alghero · Eventi Vicini');
+		expect(lines).toContain('REFRESH-INTERVAL;VALUE=DURATION:PT12H');
+		expect(lines).toContain('X-PUBLISHED-TTL:PT12H');
+		expect(lines.filter((l) => l === 'TRANSP:TRANSPARENT')).toHaveLength(2);
+		expect(uids(ics)).toEqual(['a', 'b']);
+	});
+
+	it('ogni evento porta fonte, URL, licenza e scheda; mai il link ai biglietti', () => {
+		const ics = feed([feedEvent('a', { ticketUrl: 'https://www.ticketmaster.it/x' }), feedEvent('b')]);
+		const desc = logicalLines(ics).filter((l) => l.startsWith('DESCRIPTION:'));
+		expect(desc).toHaveLength(2);
+		for (const d of desc) {
+			expect(d).toContain('Fonte: Comune di Alghero');
+			expect(d).toContain(COMUNE);
+			expect(d).toContain('Licenza CC BY 4.0: https://creativecommons.org/licenses/by/4.0/deed.it');
+		}
+		expect(desc[0]).toContain('https://x.it/eventi/e-a');
+		expect(ics).not.toContain('ticketmaster');
+	});
+
+	it('esclude Ticketmaster, proposte degli utenti, fonte ignota, scraper senza licenza, mostre, eventi finiti e oltre 60 giorni', () => {
+		const out = [
+			feedEvent('tm', { sourceUrl: 'https://app.ticketmaster.com/discovery/v2/events/1' }),
+			feedEvent('tmAdmin', { source: 'manual', sourceUrl: 'https://app.ticketmaster.com/discovery/v2/events/2' }),
+			Object.assign(feedEvent('vecchio'), { sourceUnknown: true as const }),
+			feedEvent('senzaLicenza', { sourceUrl: 'https://www.comune.modena.it/eventi/x' }),
+			feedEvent('senzaUrl', { sourceUrl: '' }),
+			feedEvent('mostra', { endTime: NOW + 40 * DAY }),
+			feedEvent('finito', { startTime: NOW - 2 * DAY, endTime: NOW - DAY }),
+			feedEvent('lontano', { startTime: NOW + 61 * DAY, endTime: NOW + 61 * DAY })
+		];
+		const ok = [
+			feedEvent('licenza'),
+			feedEvent('redazione', { source: 'manual', sourceUrl: '' })
+		];
+		// /termini autorizza le proposte «nell'agenda», non in calendari di terzi: fuori anche con un link a una fonte con licenza
+		out.push(feedEvent('utente', { source: 'user', sourceUrl: 'https://example.org/post' }), feedEvent('utenteComune', { source: 'user' }));
+		expect(out.filter((e) => inFeed(e, NOW))).toEqual([]);
+		expect(uids(feed([...out, ...ok]))).toEqual(['licenza', 'redazione']);
+	});
+
+	// L'admin che modifica un evento importato lo rende «manual», ma sourceUrl resta: decide la licenza della fonte.
+	it('con un sourceUrl entra solo se la fonte ha una licenza nota, anche se manual', () => {
+		const senza = feedEvent('senza', { source: 'manual', sourceUrl: 'https://www.comune.modena.it/eventi/x' });
+		const con = feedEvent('con', { source: 'manual' });
+		expect(uids(feed([senza, con]))).toEqual(['con']);
+	});
+
+	it('posizione approssimata: niente GEO, solo la città', () => {
+		const lines = logicalLines(feed([feedEvent('a', { approxLocation: true })]));
+		expect(lines.some((l) => l.startsWith('GEO:'))).toBe(false);
+		expect(lines).toContain('LOCATION:Alghero');
+	});
+
+	it('DTEND sempre dopo DTSTART, altrimenti assente', () => {
+		const same = logicalLines(feed([feedEvent('a', { endTime: NOW + DAY })]));
+		expect(same.some((l) => l.startsWith('DTEND'))).toBe(false);
+		const day = romeTime(2026, 11, 14);
+		const allDayBack = logicalLines(feed([feedEvent('b', { startTime: day, endTime: day - DAY })]));
+		expect(allDayBack).toContain('DTEND;VALUE=DATE:20261115');
+	});
+
+	it('nessun evento: calendario valido con il solo fuso', () => {
+		const ics = feed([]);
+		expectValid(ics);
+		expect(ics).toContain('BEGIN:VTIMEZONE');
+		expect(ics).not.toContain('BEGIN:VEVENT');
+	});
+
+	it('contenuto ostile: niente righe nuove, caratteri di controllo o URL non http', () => {
+		const hostile = [xssUno(), xssDue(), feedEvent('ctl', { title: 'a\u0000b\u000bc\u007fd\te' })].map((e) =>
+			Object.assign(e, { source: 'manual' as const, sourceUrl: '', startTime: NOW + DAY, endTime: NOW + DAY + 1000 })
+		);
+		const ics = feed(hostile);
+		expectValid(ics);
+		const lines = logicalLines(ics);
+		expect(lines.filter((l) => l === 'BEGIN:VEVENT')).toHaveLength(3);
+		expect(lines.some((l) => l.startsWith('ATTENDEE'))).toBe(false);
+		expect(lines).toContain('SUMMARY:abcd\te');
+		expect(lines.filter((l) => l.startsWith('URL:')).every((l) => l.startsWith('URL:https://x.it/'))).toBe(true);
+		expect(ics).not.toContain('javascript:');
 	});
 });
