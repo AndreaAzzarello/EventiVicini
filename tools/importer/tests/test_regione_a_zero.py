@@ -161,7 +161,7 @@ def main_molise(monkeypatch, tmp_path, health, existing=None, fonte=None, extra=
     monkeypatch.setattr(dbmod, "client", lambda: fs)
     coverage: dict = {}  # write_coverage ha i suoi test (tests/test_fonti_saltate.py): qui basta sapere quali fonti risultano saltate
     monkeypatch.setattr(run, "write_coverage", lambda db, events, names, centers, now_ms, failed=frozenset(), previous=None, docs_out=None:
-                        coverage.update(failed=sorted(failed)) or 0)
+                        coverage.update(failed=sorted(failed)) or (0, 0))
     (tmp_path / "health.json").write_text(json.dumps(health), encoding="utf-8")
     code = run.main(["--regione", "molise", "--stats-out", str(tmp_path / "stats.json"), "--sitemap-out", str(tmp_path / "sm.json"),
                      "--retry-wait", "-1", "--reread-wait", "0", "--no-liveness", "--max-geocode", "0", *extra])

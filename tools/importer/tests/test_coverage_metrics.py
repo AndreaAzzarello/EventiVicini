@@ -45,7 +45,7 @@ def test_write_coverage_passa_i_documenti_per_le_metriche(monkeypatch):
         region, city, province = "Emilia-Romagna", "Sassuolo", "MO"
 
     monkeypatch.setattr(run, "SOURCES", {"sassuolo": Fonte()})
-    monkeypatch.setattr(run.bundles, "write_coverage", lambda db, docs, now: {"writes": 0})
+    monkeypatch.setattr(run.bundles, "write_coverage", lambda db, docs, now: {"reads": 0, "writes": 0})
     db = SimpleNamespace(collection=lambda name: SimpleNamespace(document=lambda doc_id: SimpleNamespace(set=lambda doc: None)))
     ev = {"importRegion": "emilia-romagna", "citySlug": "sassuolo", "city": "Sassuolo", "province": "MO", "lat": 44.5, "lng": 10.8}
     out: dict = {}

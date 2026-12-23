@@ -4,6 +4,9 @@ Formato ispirato a [Keep a Changelog](https://keepachangelog.com/it/). Le versio
 
 ## [Non rilasciato]
 
+### Corretto
+- Importer (#171): `--max-reads` comprende anche i bundle (quelli in eccesso si saltano, con `::warning` se avevano rimozioni) e le letture della copertura sono contate; il minimo di letture per regione passa da 1,5 a 2,5 volte gli eventi; se gli eventi manuali non si leggono, le righe modificate dall'admin nei bundle non si sovrascrivono.
+
 ### Aggiunto
 - Importer, fonti dal Mac mini per intere subnet: la riga `net:93.56.55.0/24` in `sources/mac-mini.txt` porta sul Mac le circa 111 fonti della subnet bloccata dai runner (DNS soltanto per ricavare i nomi). `clean_event` conserva `_excluded` e non aggiunge immagini vuote (stesso `contentHash` di prima); `scarica.py` non insiste su una subnet giù anche dal Mac.
 - Importer, regione a zero eventi: se la somma di una regione è 0 e ieri aveva eventi, le sue fonti si rileggono una volta senza cache (`--reread-wait`, `fetch.FRESH`); se resta a zero la regione si «tiene» come fonte saltata (eventi e copertura di ieri intatti, avviso giallo nel riepilogo, fuori dallo storico del calo) e il job esce 0. Exit 1 e ritento solo se la regione non ha mai avuto eventi o è a zero da 3 giorni (`HOLD_DAYS`, registro `regions` in `health.json`). Input `forza_zero` per provarlo con un dry-run.

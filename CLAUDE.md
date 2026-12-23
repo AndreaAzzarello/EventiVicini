@@ -10,7 +10,7 @@ Agenda gratuita di eventi pubblici locali (partita da Modena). Dettagli completi
 
 ## Vincoli
 - Firebase resta sul piano Spark (Auth + Firestore; niente Storage, Functions. Hosting solo come redirect 301 verso Pages: `firebase/hosting-redirect` + blocco `hosting` di `firebase/firebase.json`; non disattivarlo, serve a `/__/auth/handler` del login Google). Quote al giorno: 50.000 letture, 20.000 scritture, 20.000 cancellazioni.
-- Scrivi su Firestore solo i documenti cambiati (`contentHash`); l'importer si ferma oltre `--max-writes` (15.000) / `--max-reads` (40.000).
+- Scrivi su Firestore solo i documenti cambiati (`contentHash`); l'importer si ferma oltre `--max-writes` (15.000) / `--max-reads` (40.000) prima di scrivere gli eventi; poi i bundle in eccesso si saltano.
 - Gli import reali vanno a tappe, una regione alla volta (`--regione`), dopo un `--dry-run`.
 - I cron di GitHub funzionano solo in UTC e la chiave `timezone` si è rivelata inaffidabile: scrivili in UTC, dopo il reset della quota Firestore, senza `timezone`. Avvio puntuale 08:17 dal Worker `scheduler/` (Cloudflare Cron Trigger → `workflow_dispatch` con `auto=true`); il cron di GitHub (10:17) è riserva; il job `guard` evita il doppio import.
 - Cloudflare: flusso Pages, non Workers. Root `web`, build `npm run build`, output `.svelte-kit/cloudflare`, `NODE_VERSION=24`.

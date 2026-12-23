@@ -82,7 +82,7 @@ def test_write_coverage_usa_il_documento_di_ieri(monkeypatch):
         region, city, province = "Emilia-Romagna", "Modena", "MO"
 
     monkeypatch.setattr(run, "SOURCES", {"sassuolo": Ok(), "modena": Rotta()})
-    monkeypatch.setattr(run.bundles, "write_coverage", lambda db, docs, now: {"writes": 0})
+    monkeypatch.setattr(run.bundles, "write_coverage", lambda db, docs, now: {"reads": 0, "writes": 0})
     written = {}
 
     class Ref:

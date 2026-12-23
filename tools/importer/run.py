@@ -723,7 +723,8 @@ def write(events: list[dict], now: datetime, ok_hosts: set[str] | None = None, h
           with_bundles: bool = False, still_online=None) -> dict:
     """Upsert incrementale. Il confronto parte dal manifest locale (manifest_dir) o, se manca/è vecchio/non coerente
     o con reconcile=True, da una lettura di proiezione degli eventi scraper delle regioni; poi si scrive solo ciò che è
-    cambiato. Si ferma prima di scrivere se le quote stimate superano max_writes/max_reads.
+    cambiato. Si ferma prima di scrivere se le quote stimate superano max_writes/max_reads; dopo, i bundle che non stanno
+    nel resto si saltano senza eccezioni.
     Restituisce le statistiche (letti, scritti, invariati, nascosti, fonte del confronto)."""
     kw = dict(events=events, now=now, ok_hosts=ok_hosts, horizon_days=horizon_days, regions=regions, db=db,
               max_writes=max_writes, max_reads=max_reads, excluded=excluded, manifest_dir=manifest_dir,
@@ -836,9 +837,11 @@ def write_bundles(db, coll, events: list[dict], plan: dict, known: dict[str, dic
     if query.count().get()[0][0].value < max_reads:  # i manuali sono pochi; se non lo fossero, niente lettura
         manual = {d.id: (d.to_dict() or {}) | {"id": d.id} for d in query.stream()}
     reads = len(manual) + 1
-    upserts = [ev for ev in events if ev["id"] not in manual] + [m for m in manual.values() if not m.get("removedAt")]
+    # le righe modificate dall'admin non si sovrascrivono nemmeno quando i manuali non si leggono
+    admin = {i for i, d in known.items() if d.get("source") == "manual"} | set(manual)
+    upserts = [ev for ev in events if ev["id"] not in admin] + [m for m in manual.values() if not m.get("removedAt")]
     removed = [{"id": i} | known.get(i, {}) for i, f in plan["stale"].items() if "removedAt" in f]
-    out = bundles.write_events(db, upserts, removed, now_ms, max_writes)
+    out = bundles.write_events(db, upserts, removed, now_ms, max_writes, max_reads=max_reads - reads)
     return {"reads": reads + out["reads"], "writes": out["writes"]}
 
 
@@ -911,8 +914,8 @@ def find_centers(names: list[str], geocoder: Geocoder) -> dict[tuple[str, str], 
 
 def write_coverage(db, events: list[dict], names: list[str], centers: dict, now_ms: int,
                    failed: set[str] | frozenset[str] = frozenset(), previous: dict[str, dict] | None = None,
-                   docs_out: dict[str, dict] | None = None) -> int:
-    """Una scrittura al giorno per regione (coverage/{slug}). `failed`: fonti che oggi non hanno risposto (vedi coverage_doc).
+                   docs_out: dict[str, dict] | None = None) -> tuple[int, int]:
+    """(letture, scritture). Una scrittura al giorno per regione (coverage/{slug}). `failed`: fonti che oggi non hanno risposto (vedi coverage_doc).
     docs_out (opzionale): riceve i documenti scritti, per le metriche di copertura."""
     by_region: dict[str, list] = {}
     docs: dict[str, dict] = {}
@@ -928,7 +931,8 @@ def write_coverage(db, events: list[dict], names: list[str], centers: dict, now_
         db.collection("coverage").document(slugify(region)).set(docs[slugify(region)])
     if docs_out is not None:
         docs_out.update(docs)
-    return len(by_region) + bundles.write_coverage(db, docs, now_ms)["writes"]
+    out = bundles.write_coverage(db, docs, now_ms)  # letture contate, non limitate: senza version il web resta vecchio
+    return out["reads"], len(by_region) + out["writes"]
 
 
 def coverage_metrics(collected: dict[str, dict], docs: dict[str, dict] | None, state: dict | None, health: dict | None,
@@ -1158,7 +1162,7 @@ def _main(argv: list[str] | None = None) -> int:
     p.add_argument("--dump", type=Path, help="con --dry-run: scrive gli eventi in questo file JSON (per i controlli)")
     p.add_argument("--regione", action="append", help="regione del registro (ripetibile), per esempio lombardia")
     p.add_argument("--max-writes", type=int, default=MAX_WRITES, help="si ferma prima di scrivere oltre N documenti")
-    p.add_argument("--max-reads", type=int, default=MAX_READS, help="si ferma prima di leggere oltre N documenti")
+    p.add_argument("--max-reads", type=int, default=MAX_READS, help="oltre N documenti letti si ferma prima di scrivere gli eventi; i bundle in eccesso si saltano")
     p.add_argument("--reconcile", action="store_true",
                    help="ignora il manifest locale e rilegge da Firestore (riconciliazione completa)")
     p.add_argument("--stats-out", type=Path, help="scrive qui le statistiche dell'import (JSON)")
@@ -1324,7 +1328,9 @@ def _main(argv: list[str] | None = None) -> int:
     coverage_docs: dict[str, dict] | None = None
     if not args.source:  # con --source il conteggio per comune sarebbe parziale
         coverage_docs = {}
-        stats["writes"] += write_coverage(db, events, names, centers, int(now.timestamp() * 1000), failed, previous, coverage_docs)
+        reads, writes = write_coverage(db, events, names, centers, int(now.timestamp() * 1000), failed, previous, coverage_docs)
+        stats["reads"] += reads
+        stats["writes"] += writes
         month_regions = {slugify(SOURCES[n].region): SOURCES[n].region for n in names
                          if not is_regional(SOURCES[n]) and slugify(SOURCES[n].region) not in held}  # tenute: niente 0 «da oggi»
         if month_regions:

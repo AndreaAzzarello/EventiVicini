@@ -294,3 +294,7 @@ def test_regione_piccola_umbria_sotto_la_soglia_assoluta_non_avvisa():
 def test_soglia_assoluta_non_nasconde_un_calo_grande():
     h = storico({d: {"regions": {"umbria": 35}} for d in GIORNI_CALO})
     assert len(check_drop([{"region": "umbria", "events": 20}], h, DATA_OGGI)[0]) == 1  # -43%, -15 eventi
+
+
+def test_il_minimo_copre_la_riconciliazione_con_i_bundle():
+    assert read_floor(244) >= 635  # Calabria: 1,95 letture per evento + 154 bundle (run 51284681566)

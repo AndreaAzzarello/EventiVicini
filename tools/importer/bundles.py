@@ -193,11 +193,15 @@ def pause(attempt: int) -> None:
 
 
 def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budget: int,
-                 strict: bool = False) -> dict:
+                 strict: bool = False, max_reads: int | None = None) -> dict:
     """Aggiorna i bundle delle celle, delle città e della sitemap.
 
     upserts: eventi (campi del documento + id) da inserire o aggiornare; removed: eventi nascosti (id e, se noti,
     geohash/citySlug). Restituisce le letture e le scritture fatte.
+    budget: scritture al massimo. max_reads: letture al massimo (None = senza tetto); i bundle oltre il tetto non si leggono
+    né si scrivono. Nessuna eccezione: a questo punto gli eventi sono già scritti.
+    shortcut: le parti `~k` si contano ma non si troncano (lo sforamento è al più il loro numero); se i bundle a più parti
+    diventano tanti, il tetto va calcolato sul campo `parts` delle teste.
     strict (rimuovi_fonte.py, solo rimozioni): un bundle non integro non si scrive né si cancella e finisce in `skipped`,
     come quelli fuori budget o con i tentativi esauriti; uno assente non si crea (ma `sitemap` assente è in `skipped`).
     """
@@ -212,11 +216,19 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
     for ev in removed:
         for b in buckets_of(ev) + ["sitemap"]:
             gone[b].add(ev["id"])
-    names = sorted(set(up) | set(gone))
+    # priorità se manca un budget: chi ha rimozioni (il prossimo import non le ripete), poi sitemap, celle, città
+    order = lambda n: (not gone.get(n), n != "sitemap", n.startswith("c_"), n)  # noqa: E731
+    names = list(set(up) | set(gone))
+    missed: dict[str, str] = {}  # name → perché non si scrive
     reads = writes = updated = 0
     skipped: list[str] = []
     seen: dict = {}  # strict: updateTime dei bundle a più parti letti non integri
     for attempt in range(1, TRIES + 1):
+        names.sort(key=order)
+        if max_reads is not None:  # prima di leggere: un bundle non letto sembrerebbe assente
+            keep = max(0, max_reads - reads)
+            missed |= dict.fromkeys(names[keep:], "budget di letture esaurito")
+            names = names[:keep]
         prev, r = read(db, names)
         reads += r
         lost: list[str] = []
@@ -237,15 +249,12 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
                 merged = sorted(merged, key=lambda r: (r[3], r[0]))[:SITEMAP_MAX]
             planned.append((name, pack(merged), prev.get(name)))
         updated = updated or len(planned)
-        # priorità se manca il budget: sitemap, poi celle, poi città
-        planned.sort(key=lambda p: (p[0] != "sitemap", p[0].startswith("c_"), p[0]))
         reserved = writes  # comprende i bundle persi: il loro nuovo tentativo ha la precedenza su quelli dopo
         for name, parts, old in planned:
             group: list = []
             cost = write_bucket(db, group, name, parts, old, now_ms, guard=True)
             if reserved + cost > budget:
-                log.warning("Bundle %s non scritto: budget di scritture esaurito (%d)", name, budget)
-                skipped.append(name)
+                missed[name] = "budget di scritture esaurito"
                 continue
             reserved += cost
             try:
@@ -258,14 +267,18 @@ def write_events(db, upserts: list[dict], removed: list[dict], now_ms: int, budg
             break
         if attempt < TRIES:
             pause(attempt)
-    for name in names:
+    missed |= dict.fromkeys(names, f"cambiato da un altro job a ogni tentativo ({TRIES})")
+    quiet: dict[str, list[str]] = defaultdict(list)  # senza rimozioni: una riga per motivo
+    for name, why in missed.items():
         skipped.append(name)
-        if gone[name]:  # il prossimo import non ripete le rimozioni: la riga resterebbe fino a endTime
-            log.error("Bundle %s non scritto: cambiato da un altro job a ogni tentativo (%d). Aveva rimozioni: gli eventi tolti "
-                      "possono restare nelle liste fino alla loro fine", name, TRIES)
-            print(f"::warning title=Bundle non aggiornato::{name}: conflitto con un altro job, rimozioni non applicate", flush=True)
+        if gone.get(name):  # il prossimo import non ripete le rimozioni: la riga resterebbe fino a endTime
+            log.error("Bundle %s non scritto: %s. Aveva rimozioni: gli eventi tolti possono restare nelle liste fino alla "
+                      "loro fine", name, why)
+            print(f"::warning title=Bundle non aggiornato::{name}: {why}, rimozioni non applicate", flush=True)
         else:
-            log.warning("Bundle %s non scritto: cambiato da un altro job a ogni tentativo (%d)", name, TRIES)
+            quiet[why].append(name)
+    for why, ns in quiet.items():
+        log.warning("%d bundle non scritti (%s): %s%s", len(ns), why, ", ".join(ns[:10]), "…" if len(ns) > 10 else "")
     log.info("Bundle: %d da aggiornare, %d scritture, %d letture", updated, writes, reads)
     return {"reads": reads, "writes": writes} | ({"skipped": skipped} if strict else {})
 

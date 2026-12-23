@@ -28,6 +28,11 @@ class Ref:
 
     id = property(lambda self: self.path.split("/")[-1])
 
+    def set(self, data):
+        b = self.fs.batch()
+        b.set(self, data)
+        b.commit()
+
 
 class Query:
     def __init__(self, fs, coll, filters=(), fields=None):
