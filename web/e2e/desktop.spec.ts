@@ -7,12 +7,19 @@ test('mappa: i cluster si aprono a zoom e il tocco su un pin apre la scheda a fi
 	const panel = page.getByTestId('event-panel');
 	await expect(map.locator('.ev-pin, .ev-cluster').first()).toBeVisible();
 	// un cluster avvicina la mappa; un pin singolo apre la scheda; più eventi nello stesso luogo aprono l'anteprima con l'elenco
+	const sheet = page.getByTestId('map-sheet');
+	const viewOf = async () => [await map.getAttribute('data-lat'), await map.getAttribute('data-lng'), await map.getAttribute('data-zoom')].join(',');
 	for (let i = 0; i < 10 && !(await panel.isVisible()); i++) {
-		const sheet = page.getByTestId('map-sheet');
-		if (await sheet.isVisible()) await pickFirstEvent(sheet);
-		else await map.locator('.ev-pin, .ev-cluster').first().click();
-		await page.waitForTimeout(300);
-		if (await sheet.isVisible()) await sheet.getByRole('link', { name: 'Apri scheda' }).click().catch(() => {});
+		if (await sheet.isVisible()) {
+			await pickFirstEvent(sheet);
+			await sheet.getByRole('link', { name: 'Apri scheda' }).click();
+			await expect(panel).toBeVisible();
+		} else {
+			const before = await viewOf();
+			await map.locator('.ev-pin, .ev-cluster').first().click();
+			// niente attese a tempo: si aspetta la scheda, l'anteprima o la nuova vista della mappa
+			await expect.poll(async () => (await panel.isVisible()) || (await sheet.isVisible()) || (await viewOf()) !== before).toBe(true);
+		}
 	}
 	await expect(panel).toBeVisible();
 	await expect(page).toHaveURL(/\/eventi\//);

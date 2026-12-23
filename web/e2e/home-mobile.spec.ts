@@ -11,6 +11,8 @@ async function home(page: Page, query = '') {
 	await page.goto(`/?luogo=modena${query}`);
 	await expect(page.getByRole('link', { name: 'Jazz in Piazza Grande' }).or(page.getByRole('region', { name: 'Mappa degli eventi' })).first()).toBeVisible();
 	await page.waitForLoadState('networkidle');
+	// Su iPhone (24/11 e 23/12) colori e maschere letti erano quelli senza stile, causa non accertata: si aspettano i token del CSS globale.
+	await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--space-6') !== '');
 }
 
 test('il selettore è a tutta larghezza, in due metà uguali, alto --control', async ({ page }) => {
