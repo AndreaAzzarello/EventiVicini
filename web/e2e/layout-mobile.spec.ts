@@ -89,6 +89,30 @@ test('/admin/stile senza scroll orizzontale a 360px anche con un font di sistema
 	expect(await overflow(page), (await offenders(page)).join(' | ')).toBeLessThanOrEqual(0);
 });
 
+const WIDE_FONT = ':root { --font-body: Verdana, sans-serif !important; } body { font-family: Verdana, sans-serif !important; }';
+
+test('scheda evento senza scroll orizzontale a 320px anche con un font di sistema largo', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page.goto('/eventi/jazz-in-piazza-grande-seedJazz');
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	await page.waitForLoadState('networkidle');
+	await page.addStyleTag({ content: WIDE_FONT });
+	expect(await overflow(page), (await offenders(page)).join(' | ')).toBeLessThanOrEqual(0);
+	// e le etichette che vanno a capo non schiacciano le icone delle azioni
+	const icons = await page.locator('.actions.has-ticket svg').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
+	expect(Math.min(...icons), `larghezze icone: ${icons.join(', ')}`).toBeGreaterThanOrEqual(16);
+});
+
+// Il margine sopra la piega non dipende da un riepilogo su una riga: con un nome lungo (o un font largo) va a capo (#48).
+test('home a 360×640: prima card intera anche con il riepilogo su due righe', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 640 });
+	await page.goto(`/?nome=${encodeURIComponent("Reggio nell'Emilia")}&lat=44.6471&lng=10.9252`);
+	await page.waitForLoadState('networkidle');
+	await page.addStyleTag({ content: WIDE_FONT });
+	const box = (await page.locator('[data-ev-id]').first().boundingBox())!;
+	expect(box.y + box.height).toBeLessThanOrEqual(640);
+});
+
 // Riga «Segnala un evento» e modulo dai social: nessuno scroll orizzontale anche a 320 px.
 test('segnala dai social, riga in elenco e scheda evento senza scroll orizzontale a 320px', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 640 });

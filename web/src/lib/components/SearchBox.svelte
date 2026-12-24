@@ -161,6 +161,7 @@
 			e.preventDefault();
 			if (expanded && active >= 0) pick(active);
 			else if (!placesOnly) {
+				gen++; // il commit ritardato non deve rimettere il testo dopo una scelta fatta subito (es. «Vai a»)
 				onfilter({ ...filter, q: input!.value });
 				close();
 			}

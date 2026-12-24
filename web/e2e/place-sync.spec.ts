@@ -12,8 +12,13 @@ const placeButton = (page: Page, name: string) => page.getByRole('button', { nam
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 async function showMap(page: Page) {
+	// Senza luogo nell'indirizzo lo mette il browser, e prima i tab non ci sono; con l'HTML del server ci sono ma il clic vale solo a pagina attiva.
+	await expect(page).toHaveURL(/[?&](luogo|nome)=/);
 	const tab = page.getByRole('tab', { name: 'Mappa' });
-	if (await tab.isVisible()) await tab.click();
+	await expect(async () => {
+		await tab.click({ timeout: 1000 });
+		await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 500 });
+	}).toPass({ timeout: 10_000 });
 }
 
 async function mapCenter(page: Page) {
@@ -286,6 +291,20 @@ test('0 eventi con il nome di un luogo: propone "Vai a" e ci porta', async ({ pa
 	await expect(page).not.toHaveURL(/q=/);
 	await expect(placeButton(page, 'Bolzano')).toBeVisible();
 	await expect(page.getByRole('link', { name: /Mercatino di Natale/ })).toBeVisible();
+});
+
+// Orologio fermo: il commit ritardato del testo (250 ms) scatta solo dopo la scelta del luogo, come su una macchina lenta.
+test('Invio e subito "Vai a": il testo non rientra nel filtro', async ({ page }) => {
+	await page.clock.install();
+	await page.goto('/');
+	await expect(page).toHaveURL(/[?&](luogo|nome)=/);
+	await page.clock.pauseAt(Date.now() + 60_000);
+	await searchBox(page).fill('Bolzano');
+	await searchBox(page).press('Enter');
+	await page.getByRole('button', { name: 'Vai a Bolzano' }).click();
+	await expect(page).toHaveURL(/luogo=bolzano/);
+	await page.clock.runFor(1000);
+	await expect(page).not.toHaveURL(/q=/);
 });
 
 test('località non coperta: Nominatim, avviso "Pochi eventi" e scelta', async ({ page }) => {

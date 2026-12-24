@@ -90,7 +90,17 @@ export async function openMapSheet(page: Page) {
 	const viewOf = async () => [await map.getAttribute('data-lat'), await map.getAttribute('data-lng'), await map.getAttribute('data-zoom')].join(',');
 	for (let i = 0; i < 10 && !(await sheet.isVisible()); i++) {
 		const before = await viewOf();
-		await map.locator('.ev-cluster, .ev-pin').first().click();
+		// Il primo marker in primo piano: due cluster vicini si possono coprire (icone da 48 px, celle da 44).
+		await map.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+		const markers = map.locator('.ev-cluster, .ev-pin');
+		const onTop = await markers.evaluateAll((els) =>
+			els.findIndex((el) => {
+				const r = el.getBoundingClientRect();
+				return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+			})
+		);
+		expect(onTop, 'nessun marker in primo piano').toBeGreaterThanOrEqual(0);
+		await markers.nth(onTop).click();
 		await expect.poll(async () => (await sheet.isVisible()) || (await viewOf()) !== before).toBe(true);
 	}
 	await expect(sheet).toBeVisible();

@@ -553,9 +553,10 @@
 	}
 	/* Schermi stretti: riquadro più basso, stesso carattere (titolo, motivo a righe) */
 	@media (max-width: 399px) {
+		/* Aria verticale minima: la prima card resta intera sopra la piega anche se il riepilogo va su due righe (#48) */
 		.intro {
-			margin: var(--space-2) 0;
-			padding: var(--space-2) var(--space-3);
+			margin: var(--space-1) 0;
+			padding: var(--space-1) var(--space-3);
 		}
 		.intro h1 {
 			margin-bottom: var(--space-1);
@@ -754,7 +755,7 @@
 		}
 		.toolbar {
 			margin-top: 0;
-			padding-top: var(--space-1);
+			padding-block: var(--space-1);
 		}
 		.split {
 			margin-top: 0;
