@@ -51,6 +51,11 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Due rami paralleli per stare sotto i 10 minuti (#48); i controlli si chiamano "e2e (mobile)" e "e2e (desktop iphone)".
+    strategy:
+      fail-fast: false
+      matrix:
+        projects: [mobile, desktop iphone]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -65,7 +70,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # test:e2e usa firebase-tools di firebase/node_modules
+      # firebase-tools viene da firebase/node_modules
       - run: npm ci
         working-directory: firebase
       - run: npm ci
@@ -75,13 +80,14 @@ jobs:
       # webkit: progetto Playwright "iphone"
       - run: npx playwright install --with-deps chromium webkit
         working-directory: web
-      - run: npm run test:e2e
+      # Stesso comando di test:e2e con --project: con "npm run test:e2e -- --project" l'opzione andrebbe a firebase, non a Playwright
+      - run: node ../firebase/node_modules/firebase-tools/lib/bin/firebase.js emulators:exec --config ../firebase/firebase.json --project demo-eventi --only auth,firestore "npx playwright test --project ${{ matrix.projects }}"
         working-directory: web
       # Solo risultati e tracce, e solo se fallisce; mai web/.review (screenshot di controllo a occhio)
       - uses: actions/upload-artifact@v6
         if: failure()
         with:
-          name: playwright-test-results
+          name: playwright-test-results-${{ matrix.projects }}
           path: web/test-results/
           retention-days: 7
 

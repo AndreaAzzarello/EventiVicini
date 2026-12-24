@@ -4,7 +4,7 @@ Quote del piano Spark al giorno: 50.000 letture, 20.000 scritture, 20.000 cancel
 
 ### Misure sull'emulatore (`npm run test:reads`, dati di seed)
 
-A freddo (cache vuota). «Reali» = massimo con dati veri (somma dei `limit` delle query). Il test fallisce se una rotta supera il suo budget. Gira in CI a ogni PR e a ogni push su `main` (job `reads` di `.github/workflows/ci.yml`, #135); non è ancora obbligatorio per il merge. Se diventa rosso si corregge la rotta: il limite si alza solo con un motivo scritto accanto.
+A freddo (cache vuota). «Reali» = massimo con dati veri (somma dei `limit` delle query). Il test fallisce se una rotta supera il suo budget. Gira in CI a ogni PR e a ogni push su `main` (job `reads` di `.github/workflows/ci.yml`, #135); è obbligatorio per il merge (ruleset di `main`). Se diventa rosso si corregge la rotta: il limite si alza solo con un motivo scritto accanto.
 
 Colonne «dopo (bundle)» e «richieste» rimisurate il 2026-12-22. Non rimisurati: la colonna «prima (query)» (2026-10-29 o precedente, testo già nel README al commit 8c8beb3) e `/sitemap.xml` con `bundles/sm_index`, ricavato dal codice perché il seed non lo crea.
 
