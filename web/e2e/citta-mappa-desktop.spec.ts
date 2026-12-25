@@ -75,3 +75,84 @@ test('nessun evento con coordinate: vista sulla città', async ({ page }) => {
 	await expectView(page, 45.07, 7.687, [12, 14]);
 	await expect(mapOf(page).locator('.ev-marker-wrap')).toHaveCount(0);
 });
+
+// «Vedi nella lista» dall'anteprima: porta alla card come in home.
+const SERIE = '/citta/lecce?q=Concerto+sotto';
+
+/** Apre l'elenco delle date dal pin della serie, sceglie la seconda data e preme «Vedi nella lista». Ritorna il suo id. */
+async function showSecondDate(page: Page) {
+	const pins = mapOf(page).locator('.ev-marker-wrap');
+	await expect(pins).toHaveCount(1);
+	await pins.focus();
+	await page.keyboard.press('Enter');
+	const sheet = page.getByTestId('map-sheet');
+	await sheet.locator('.pick button').nth(1).click();
+	const id = (await sheet.getByRole('link', { name: 'Apri scheda' }).getAttribute('href'))!.split('-').pop()!;
+	await sheet.getByRole('button', { name: 'Vedi nella lista' }).click();
+	return id;
+}
+
+test('«Vedi nella lista» su una data di una serie (filtro attivo): apre l’elenco e le dà il focus', async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.addInitScript(() => {
+		const w = window as unknown as { __scroll: unknown[] };
+		w.__scroll = [];
+		const original = Element.prototype.scrollIntoView;
+		Element.prototype.scrollIntoView = function (arg) {
+			if (this.matches('[data-ev-id]')) w.__scroll.push((arg as ScrollIntoViewOptions).behavior);
+			original.call(this, arg);
+		};
+	});
+	await page.goto(SERIE);
+	const id = await showSecondDate(page);
+	await expect(page.locator(`li[data-ev-id="${id}"] a`)).toBeFocused();
+	await expect(page.locator('details.dates')).toHaveAttribute('open', '');
+	expect(await page.evaluate(() => (window as unknown as { __scroll: unknown[] }).__scroll)).toEqual(['auto']);
+});
+
+for (const path of ['/citta/torino', '/citta/torino/gratis']) {
+	test(`«Vedi nella lista» oltre la prima pagina, con la card non ancora montata: ${path}`, async ({ page, request }) => {
+		const html = await (await request.get(`${path}?pagina=2`)).text();
+		const ids = [...html.matchAll(/<article[^>]*data-ev-id="([^"]+)"/g)].slice(2, 4).map((m) => m[1]);
+		expect(ids).toHaveLength(2);
+		// il riempimento a blocchi non avanza: la card oltre la 24ª resta non montata finché non la chiede il pulsante
+		await page.addInitScript(() => {
+			window.requestIdleCallback = () => 0;
+		});
+		// hanno coordinate (le stesse) solo le due card scelte: un solo marker, che le elenca
+		await page.route('**/api/citta/torino*', async (route) => {
+			const response = await route.fetch();
+			const events = (await response.json()) as { id: string }[];
+			await route.fulfill({ response, json: events.map((e) => ({ ...e, lat: ids.includes(e.id) ? 45.07 : 0, lng: ids.includes(e.id) ? 7.69 : 0 })) });
+		});
+		await page.goto(path);
+		await expect(mapOf(page)).toHaveAttribute('data-zoom', /\d/);
+		await page.getByRole('button', { name: /Mostra altri/ }).click();
+		const marker = mapOf(page).locator('.ev-marker-wrap');
+		await expect(marker).toHaveCount(1);
+		await expect(marker).toHaveAccessibleName(/^2 eventi/);
+		await marker.focus();
+		await page.keyboard.press('Enter');
+		const sheet = page.getByTestId('map-sheet');
+		await sheet.locator('.pick button').first().click();
+		const id = (await sheet.getByRole('link', { name: 'Apri scheda' }).getAttribute('href'))!.split('-').pop()!;
+		expect(ids).toContain(id);
+		const card = page.locator(`article[data-ev-id="${id}"]`);
+		await expect(card).toHaveCount(0);
+		const requests: string[] = [];
+		page.on('request', (r) => r.url().includes('/api/') && requests.push(r.url()));
+		await sheet.getByRole('button', { name: 'Vedi nella lista' }).click();
+		await expect(card.locator('h3 a')).toBeFocused();
+		await expect(card).toBeInViewport();
+		expect(requests).toEqual([]);
+	});
+}
+
+// Sotto 1024 px la pagina città non ha la mappa: ci si arriva da «Vedi sulla mappa», sulla home.
+test('a 360 px da «Vedi sulla mappa»: il pulsante dà il focus alla riga della serie', async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 640 });
+	await page.goto(SERIE);
+	await page.getByRole('link', { name: 'Vedi sulla mappa' }).click();
+	const id = await showSecondDate(page);
+	await expect(page.locator(`li[data-ev-id="${id}"] a`)).toBeFocused();
+});
