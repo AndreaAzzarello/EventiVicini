@@ -29,6 +29,8 @@ const fields = (title: string, sourceUrl: string) => ({
 
 test.beforeAll(async () => {
 	await patchDocument('events/licCcby4', fields('Festa con licenza quattro', 'https://www.comune.alberobello.ba.it/eventi/festa'));
+	// #41: solo questo evento ha updatedAt
+	await patchDocument('events/licCcby4', { updatedAt: { integerValue: String(Date.parse('2026-11-12T10:00:00Z')) } });
 	await patchDocument('events/licCcby3', fields('Mostra con licenza tre', 'https://www.comune.pescia.pt.it/eventi/mostra'));
 });
 
@@ -43,16 +45,23 @@ for (const scheme of ['light', 'dark'] as const) {
 		await expect(license).toBeVisible();
 		await expect(license).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/deed.it');
 		await expect(license).toHaveAttribute('rel', /license/);
+		await expect(page.getByText(/Ultimo aggiornamento: 12 nov 2026\. Verifica sempre/)).toBeVisible();
 		// niente scorrimento orizzontale
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 	});
 }
+
+test('la data di aggiornamento è già nell’HTML del server', async ({ request }) => {
+	const html = await (await request.get('/eventi/festa-con-licenza-quattro-licCcby4')).text();
+	expect(html).toContain('Ultimo aggiornamento: 12 nov 2026.');
+});
 
 test('dettaglio con fonte CC BY 3.0 su desktop: licenza giusta e axe senza violazioni gravi', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/eventi/mostra-con-licenza-tre-licCcby3');
 	const license = page.getByRole('link', { name: 'CC BY 3.0' });
 	await expect(license).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/3.0/deed.it');
+	await expect(page.getByText(/Ultimo aggiornamento/)).toHaveCount(0); // senza updatedAt non si mostra nulla
 	const { violations } = await new AxeBuilder({ page })
 		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
 		.disableRules(['color-contrast'])

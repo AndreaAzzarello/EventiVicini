@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayInput, formatWhen, fromLocalInput, parseDay, romeParts, romeTime, shortDay, toLocalInput, windowRange } from './dates';
+import { dayInput, formatWhen, fromLocalInput, parseDay, romeParts, romeTime, shortDay, toLocalInput, updatedOn, windowRange } from './dates';
 
 describe('ora italiana', () => {
 	it('romeTime regge ora legale e solare', () => {
@@ -94,6 +94,16 @@ describe('giorni "AAAA-MM-GG"', () => {
 	});
 	it('dayInput usa il giorno di Roma, non quello UTC', () =>
 		expect(dayInput(Date.parse('2026-10-31T23:30:00Z'))).toBe('2026-11-01'));
+});
+
+describe('ultimo aggiornamento', () => {
+	it('data italiana con anno', () =>
+		expect(updatedOn(romeTime(2026, 11, 12, 10))).toBe('Ultimo aggiornamento: 12 nov 2026.'));
+	it('22:30 UTC d’estate è già il giorno dopo in Italia', () =>
+		expect(updatedOn(Date.parse('2026-07-15T22:30:00Z'))).toBe('Ultimo aggiornamento: 16 lug 2026.'));
+	it('mancante o non valida: niente', () => {
+		for (const v of [undefined, 0, NaN, 1e20]) expect(updatedOn(v)).toBe('');
+	});
 });
 
 describe('formattazione', () => {
