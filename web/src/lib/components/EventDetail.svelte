@@ -5,7 +5,7 @@
 	import PinMap from '$lib/components/PinMap.svelte';
 	import ReportDialog from '$lib/components/ReportDialog.svelte';
 	import { siteUrl } from '$lib/config';
-	import { formatWhen, sentence } from '$lib/dates';
+	import { formatWhen, sentence, updatedOn } from '$lib/dates';
 	import { CATEGORY_ICONS } from '$lib/categoryIcons';
 	import Baby from '@lucide/svelte/icons/baby';
 	import Calendar from '@lucide/svelte/icons/calendar';
@@ -59,6 +59,7 @@
 		void e.id;
 		heroBroken = false;
 	});
+	const updated = $derived(updatedOn(e.updatedAt));
 	const km = $derived(origin && hasCoords(e) ? distanceKm(origin, e) : null);
 	const away = $derived(
 		km == null || !origin
@@ -196,7 +197,7 @@
 	{/if}
 
 	<p class="source muted">
-		Verifica sempre date e orari {fromOpenData ? 'presso l’organizzatore' : 'sul sito ufficiale'} prima di partire.
+		{#if updated}{`${updated} `}{/if}Verifica sempre date e orari {fromOpenData ? 'presso l’organizzatore' : 'sul sito ufficiale'} prima di partire.
 		{#if vendor && !offSale}I biglietti li vende {vendor}: il pulsante apre il suo sito, dove valgono le sue condizioni.{/if}
 	</p>
 

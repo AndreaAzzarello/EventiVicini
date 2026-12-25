@@ -151,6 +151,9 @@ const clock = (ms: number) => {
 	return `${z2(p.hour)}:${z2(p.minute)}`;
 };
 
+/** "Ultimo aggiornamento: 12 nov 2026."; stringa vuota se la data manca o non è valida. Con l'anno: non dipende da "adesso". */
+export const updatedOn = (ms?: number) => (ms && inEuRules(ms) ? `Ultimo aggiornamento: ${shortDate(ms)} ${romeParts(ms).year}.` : '');
+
 const sameDay = (a: number, b: number) => {
 	const x = romeParts(a);
 	const y = romeParts(b);
