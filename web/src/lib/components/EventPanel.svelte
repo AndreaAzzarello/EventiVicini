@@ -38,6 +38,7 @@
 			} else if (wasOpen) {
 				wasOpen = false;
 				const back = origin ? document.querySelector<HTMLElement>(`[data-ev-id="${CSS.escape(origin)}"] a`) : null;
+				back?.closest('details')?.setAttribute('open', ''); // data di una serie: l'elenco può essere chiuso
 				origin = null;
 				// su telefono la pagina è ancora inert finché l'altro effetto non la libera: il focus si dà dopo
 				void tick().then(() => back?.focus({ preventScroll: true }));

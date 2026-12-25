@@ -50,7 +50,7 @@ const sample = JSON.parse(
 const eventId = JSON.parse(sample.body)[0]?.id;
 if (!eventId) throw new Error('Nessun evento nel seed: avvia il bench con `npm run bench:cpu`');
 
-const routes = ['/robots.txt', '/privacy', '/', '/?luogo=modena', '/?luogo=cabiate', '/citta/modena', '/citta/bolzano', '/api/places', '/api/events?lat=44.65&lng=10.93&r=25', '/sitemap.xml', `/eventi/bench-${eventId}`];
+const routes = ['/robots.txt', '/privacy', '/', '/?luogo=modena', '/?luogo=cabiate', '/citta/modena', '/citta/bolzano', '/citta/modena/gratis', '/citta/lecce', '/api/places', '/api/events?lat=44.65&lng=10.93&r=25', '/sitemap.xml', `/eventi/bench-${eventId}`];
 console.log(`bytes del bundle del Worker: ${statSync(`${OUT}/worker.mjs`).size}`);
 console.log('rotta	stato	import ms	prima richiesta ms	caldo ms	(CPU freddo grezza ms)');
 const med = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];

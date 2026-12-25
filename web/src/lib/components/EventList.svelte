@@ -6,6 +6,7 @@
 	import { fmtNum } from '$lib/format';
 	import type { LatLng } from '$lib/geo';
 	import { sections, takeFlat, type Grouping } from '$lib/sections';
+	import { groupSeries } from '$lib/series';
 	import ErrorMessage from './ErrorMessage.svelte';
 	import EventCard from './EventCard.svelte';
 
@@ -20,6 +21,7 @@
 		onretry,
 		counts = null,
 		grouping = null,
+		series = false,
 		empty,
 		inline
 	}: {
@@ -35,6 +37,8 @@
 		counts?: Record<string, number> | null;
 		/** Intervallo del filtro di date: i gruppi seguono quello (giorni o settimane), non il tempo da adesso. */
 		grouping?: Grouping | null;
+		/** Più date dello stesso spettacolo in una card sola (#25). I preferiti no: sono date scelte una per una. */
+		series?: boolean;
 		empty?: Snippet;
 		/** Riga a larghezza piena dentro l'elenco, dopo la INLINE_AFTER-esima card (o in fondo se sono meno): raggiungibile anche con 200+ eventi. */
 		inline?: Snippet;
@@ -47,8 +51,9 @@
 	const INLINE_AFTER = 8;
 	const CHUNK = 12;
 	let limit = $state(INITIAL);
-	const groups = $derived(sections(events, now, grouping));
-	const total = $derived(events.length);
+	const grouped = $derived(series ? groupSeries(events) : null);
+	const groups = $derived(sections(grouped?.heads ?? events, now, grouping));
+	const total = $derived(grouped?.heads.length ?? events.length); // card
 	const shown = $derived(takeFlat(groups, limit));
 	// Sopra la piega (a 360 px una card intera, la seconda spunta sugli schermi alti): le prime due si caricano subito,
 	// solo la prima con immagine ha priorità alta di rete. Le altre restano lazy.
@@ -131,7 +136,8 @@
 			<h2 id="sez-{section.key}">{section.title} <span class="count">{fmtNum(counts?.[section.key] ?? section.total)}</span></h2>
 			<ul class="list">
 				{#each section.events as event (event.id)}
-					<li><EventCard {event} {now} {origin} highlighted={highlighted === event.id} compact={section.key === 'running'} from={grouping?.range[0]} eager={aboveFold.includes(event)} high={event.id === firstWithImage} {onhover} /></li>
+					{@const dates = grouped?.dates.get(event.id)}
+					<li><EventCard {event} {dates} {now} {origin} highlighted={dates ? dates.some((d) => d.id === highlighted) : highlighted === event.id} compact={section.key === 'running'} from={grouping?.range[0]} eager={aboveFold.includes(event)} high={event.id === firstWithImage} {onhover} /></li>
 					{#if inline && event.id === inlineAfterId}<li class="inline">{@render inline()}</li>{/if}
 				{/each}
 			</ul>

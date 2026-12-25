@@ -19,6 +19,7 @@
 	import { openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { sections } from '$lib/sections';
+	import { expandSeries, groupSeries } from '$lib/series';
 	import { shareLink } from '$lib/share';
 	import { TAGLI, extraParams, keepsTaglio, shareText, taglioParams, withTaglio } from '$lib/tagli';
 
@@ -90,14 +91,16 @@
 	const source = $derived<Event[] | null>(data.all ? data.events : full);
 	const partial = $derived(!data.all && !touched && full === null);
 	const grouping = $derived(groupingFor(filter, now));
-	const flat = $derived(source ? sections(applyFilter(source, filter, now, null), now, grouping) : []);
-	const flatEvents = $derived(flat.flatMap((g) => g.events));
+	const matching = $derived(source ? applyFilter(source, filter, now, null) : []);
+	const series = $derived(groupSeries(matching));
+	const flat = $derived(sections(series.heads, now, grouping));
+	const cards = $derived(flat.flatMap((g) => g.events)); // si pagina per card: una serie è una sola
 	const base = $derived(touched ? 0 : (data.pagina - 1) * PAGE_SIZE);
 	const end = $derived(base + PAGE_SIZE + extra);
-	const visible = $derived<Event[]>(data.all ? flat.flatMap((g) => g.events) : partial ? data.events : flatEvents.slice(base, end));
-	const totalFiltered = $derived(data.all ? visible.length : partial ? data.total : flatEvents.length);
+	const visible = $derived<Event[]>(partial ? data.events : expandSeries(data.all ? cards : cards.slice(base, end), series.dates));
+	const totalFiltered = $derived(partial ? data.total : matching.length); // eventi, non card
 	const counts = $derived(data.all ? null : partial ? data.sectionCounts : Object.fromEntries(flat.map((g) => [g.key, g.events.length])));
-	const remaining = $derived(data.all ? 0 : totalFiltered - (partial ? data.pagina * PAGE_SIZE : end));
+	const remaining = $derived(data.all ? 0 : partial ? data.cards - data.pagina * PAGE_SIZE : cards.length - end);
 	const waiting = $derived(!data.all && !source && touched); // filtro cambiato, lista completa in arrivo
 	const total = $derived(data.all ? data.events.filter((e) => e.endTime >= now).length : data.liveCount);
 
@@ -190,7 +193,7 @@
 	<FilterBar {filter} onchange={setFilter} showRadius={false} />
 	<div class="cols">
 	<div class="col-list">
-	<EventList events={visible} {now} {counts} {origin} {grouping} loading={waiting} {highlighted} onhover={(id) => (hovered = id)}>
+	<EventList series events={visible} {now} {counts} {origin} {grouping} loading={waiting} {highlighted} onhover={(id) => (hovered = id)}>
 		{#snippet inline()}<SocialReportRow />{/snippet}
 		{#snippet empty()}
 			{#if taglio && data.landing?.count === 0 && total > 0}

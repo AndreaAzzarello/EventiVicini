@@ -206,6 +206,7 @@
 		list?.revealAll(); // la card può essere oltre le prime montate a blocchi
 		await flush();
 		const card = document.querySelector<HTMLElement>(`[data-ev-id="${CSS.escape(id)}"]`);
+		card?.closest('details')?.setAttribute('open', ''); // data non prima di una serie: sta in un elenco chiuso
 		card?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 		card?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 	}
@@ -369,6 +370,7 @@
 				{/if}
 				<EventList
 					bind:this={list}
+					series
 					events={visible}
 					{now}
 					origin={place}
