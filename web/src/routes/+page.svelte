@@ -6,7 +6,7 @@
 	import Map from '@lucide/svelte/icons/map';
 	import MapPin from '@lucide/svelte/icons/map-pin';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
-	import { onMount, setContext, tick as flush, untrack } from 'svelte';
+	import { onMount, setContext, untrack } from 'svelte';
 	import { goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import EventList from '$lib/components/EventList.svelte';
@@ -200,15 +200,10 @@
 		syncUrl(f);
 	}
 
-	/** «Vedi nella lista» dall'anteprima della mappa: porta alla card (su mobile prima cambia vista) e le dà il focus. */
-	async function showInList(id: string) {
+	/** «Vedi nella lista» dalla mappa: su mobile prima cambia vista (la card nascosta non prenderebbe il focus). */
+	function showInList(id: string) {
 		if (view !== 'list' && !wide) setView('list');
-		list?.revealAll(); // la card può essere oltre le prime montate a blocchi
-		await flush();
-		const card = document.querySelector<HTMLElement>(`[data-ev-id="${CSS.escape(id)}"]`);
-		card?.closest('details')?.setAttribute('open', ''); // data non prima di una serie: sta in un elenco chiuso
-		card?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-		card?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
+		list?.showCard(id);
 	}
 
 	function setView(v: 'list' | 'map') {

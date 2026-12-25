@@ -1,6 +1,6 @@
 <script lang="ts">
 	import CalendarSearch from '@lucide/svelte/icons/calendar-search';
-	import { untrack, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import type { Event } from '$lib/event';
 	import { fmtNum } from '$lib/format';
@@ -94,10 +94,19 @@
 		return stop;
 	});
 
-	/** Tutte le card subito: serve a chi deve raggiungerne una («Vedi nella lista» dalla mappa) o ritrovare lo scroll. */
-	export function revealAll() {
+	/** Tutte le card subito: serve a chi deve raggiungerne una o ritrovare lo scroll. */
+	function revealAll() {
 		stop();
 		limit = total;
+	}
+	/** «Vedi nella lista» dall'anteprima della mappa: porta alla card (o alla data di una serie) e le dà il focus. */
+	export async function showCard(id: string) {
+		revealAll(); // la card può essere oltre le prime montate a blocchi
+		await tick();
+		const card = document.querySelector<HTMLElement>(`[data-ev-id="${CSS.escape(id)}"]`);
+		card?.closest('details')?.setAttribute('open', ''); // data non prima di una serie: sta in un elenco chiuso
+		card?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+		card?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 	}
 	afterNavigate(({ type }) => {
 		if (type === 'popstate') revealAll(); // indietro/avanti: il ripristino dello scroll vuole la pagina già lunga

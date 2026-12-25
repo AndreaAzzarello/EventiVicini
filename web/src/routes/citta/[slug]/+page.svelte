@@ -104,6 +104,7 @@
 	const waiting = $derived(!data.all && !source && touched); // filtro cambiato, lista completa in arrivo
 	const total = $derived(data.all ? data.events.filter((e) => e.endTime >= now).length : data.liveCount);
 
+	let list: EventList | undefined = $state();
 	let hovered = $state<string | null>(null);
 	const highlighted = $derived(hovered ?? page.state.event?.id ?? null);
 
@@ -193,7 +194,7 @@
 	<FilterBar {filter} onchange={setFilter} showRadius={false} />
 	<div class="cols">
 	<div class="col-list">
-	<EventList series events={visible} {now} {counts} {origin} {grouping} loading={waiting} {highlighted} onhover={(id) => (hovered = id)}>
+	<EventList bind:this={list} series events={visible} {now} {counts} {origin} {grouping} loading={waiting} {highlighted} onhover={(id) => (hovered = id)}>
 		{#snippet inline()}<SocialReportRow />{/snippet}
 		{#snippet empty()}
 			{#if taglio && data.landing?.count === 0 && total > 0}
@@ -249,6 +250,7 @@
 				showRadius={false}
 				{highlighted}
 				onhover={(id) => (hovered = id)}
+				onlist={(id) => list?.showCard(id)}
 				onopen={(id) => {
 					const ev = visible.find((x) => x.id === id);
 					if (ev) openEvent(ev, id);
