@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Baby from '@lucide/svelte/icons/baby';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Clock from '@lucide/svelte/icons/clock';
 	import MapPin from '@lucide/svelte/icons/map-pin';
 	import Ticket from '@lucide/svelte/icons/ticket';
@@ -17,6 +18,7 @@
 
 	let {
 		event,
+		dates,
 		origin = null,
 		now,
 		highlighted = false,
@@ -27,6 +29,8 @@
 		onhover
 	}: {
 		event: Event;
+		/** Serie di date (lib/series.ts): tutte, `event` compreso. Le altre stanno in un elenco che si apre. */
+		dates?: Event[];
 		origin?: LatLng | null;
 		now: number;
 		highlighted?: boolean;
@@ -43,28 +47,25 @@
 
 	// Dove c'è la scheda sovrapposta (home, città, regione) il clic la apre sul posto; altrove il collegamento naviga.
 	const overlay = getContext<boolean | undefined>(PANEL_CONTEXT);
-	function open(e: MouseEvent) {
+	function open(e: MouseEvent, target: Event = event) {
 		if (!overlay || !isPlainClick(e)) return;
 		e.preventDefault();
-		openEvent(event);
+		openEvent(target);
 	}
 
 	const MONTHS = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 	const WEEKDAYS = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
 	// La data del riquadro è quella di oggi per gli eventi già iniziati (o l'inizio dell'intervallo scelto, se è dopo oggi).
 	const start = $derived(romeParts(Math.max(event.startTime, Math.min(Math.max(now, from), event.endTime))));
-	const ongoing = $derived(event.startTime < now && event.endTime > now);
-	const startedToday = $derived(shortDate(event.startTime) === shortDate(now));
 	const running = $derived(runningLabel(event));
 	const km = $derived(origin && hasCoords(event) ? distanceKm(origin, event) : null);
 	const CategoryIcon = $derived(CATEGORY_ICONS[event.category]);
-	const whenText = $derived(
-		running || (ongoing && !startedToday)
-			? `Fino al ${shortDate(event.endTime)}`
-			: `${ongoing ? 'Oggi' : sentence(shortDay(event.startTime, now))} · ${
-					allDay(event.startTime, event.endTime) ? 'Tutto il giorno' : `${ongoing ? 'dalle ' : ''}${formatTime(event.startTime)}`
-				}`
-	);
+	function when(e: Event) {
+		const ongoing = e.startTime < now && e.endTime > now;
+		if (runningLabel(e) || (ongoing && shortDate(e.startTime) !== shortDate(now))) return `Fino al ${shortDate(e.endTime)}`;
+		const time = allDay(e.startTime, e.endTime) ? 'Tutto il giorno' : `${ongoing ? 'dalle ' : ''}${formatTime(e.startTime)}`;
+		return `${ongoing ? 'Oggi' : sentence(shortDay(e.startTime, now))} · ${time}`;
+	}
 	// Senza nome del luogo l'indirizzo grezzo («Via …, CAP città») è lungo e poco utile in una card: meglio la località.
 	const place = $derived(event.venueName || event.locality || event.address);
 	const img = $derived(event.imageUrl ? imageSources(event.imageUrl, 'thumb', { mini: event.imageMiniUrl, preview: event.imagePreviewUrl }) : null);
@@ -75,6 +76,7 @@
 	class="ev card"
 	class:highlighted
 	class:compact
+	class:series={!!dates}
 	data-cat={event.category}
 	data-ev-id={event.id}
 	onmouseenter={() => onhover?.(event.id)}
@@ -95,7 +97,7 @@
 		<p class="kicker"><CategoryIcon size={16} aria-hidden="true" />{CATEGORIES[event.category]}{#if running === 'Mostra'}<span> · Mostra</span>{/if}</p>
 		<h3><a href={eventPath(event)} class="stretched" data-sveltekit-preload-data={overlay ? 'off' : undefined} onclick={open}>{event.title}</a></h3>
 		<ul class="facts">
-			<li><Clock size={16} aria-hidden="true" /><span>{whenText}</span></li>
+			<li><Clock size={16} aria-hidden="true" /><span>{when(event)}</span></li>
 			<li>
 				<MapPin size={16} aria-hidden="true" />
 				<span>
@@ -137,6 +139,24 @@
 		{/if}
 		<div class="fav"><FavoriteButton id={event.id} title={event.title} /></div>
 	</div>
+	{#if dates}
+		<details class="dates">
+			<!-- Il nome dice di quale spettacolo (e dove) e vale sia a elenco chiuso sia aperto. -->
+			<summary>
+				{dates.length} date · le altre {dates.length - 1} <span class="visually-hidden">di {event.title}, {event.venueName}, {event.city}</span>
+				<ChevronDown size={16} aria-hidden="true" />
+			</summary>
+			<ul>
+				{#each dates.slice(1) as d (d.id)}
+					<li data-ev-id={d.id}>
+						<a href={eventPath(d)} data-sveltekit-preload-data={overlay ? 'off' : undefined} onclick={(e) => open(e, d)}>{when(d)}<span class="visually-hidden">, {d.title}</span></a>
+						{#if d.priceType !== event.priceType}<span class="price" class:free={isFree(d)}>{PRICE_TYPES[d.priceType]}</span>{/if}
+						<FavoriteButton id={d.id} title={`${d.title}, ${when(d)}`} />
+					</li>
+				{/each}
+			</ul>
+		</details>
+	{/if}
 </article>
 
 <style>
@@ -300,6 +320,67 @@
 		.media {
 			width: calc(var(--space-7) * 1.5);
 		}
+	}
+	/* Serie di date: una riga a tutta larghezza sotto la card, sopra il collegamento esteso */
+	.series .stub {
+		border-bottom-left-radius: 0;
+	}
+	.dates {
+		grid-column: 1 / -1;
+		position: relative;
+		z-index: 1;
+		border-top: 1px solid var(--border);
+		font-size: var(--text-sm);
+	}
+	summary {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: var(--space-1);
+		min-height: var(--control);
+		padding: 0 var(--space-3);
+		color: var(--accent-hover);
+		font-weight: var(--fw-strong);
+		list-style: none;
+		cursor: pointer;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary:focus-visible,
+	.dates a:focus-visible {
+		outline: 2px solid var(--focus);
+		outline-offset: calc(var(--space-1) * -1);
+	}
+	.dates[open] summary :global(svg) {
+		transform: rotate(180deg);
+	}
+	.dates ul {
+		margin: 0;
+		padding: 0 var(--space-3) var(--space-2);
+		list-style: none;
+	}
+	.dates li {
+		display: grid;
+		/* il prezzo c'è solo se diverso da quello della card: il preferito resta comunque in fondo */
+		grid-template-columns: 1fr;
+		grid-auto-flow: column;
+		align-items: center;
+		gap: var(--space-2);
+		border-top: 1px dashed var(--border);
+	}
+	.dates a {
+		display: flex;
+		align-items: center;
+		min-height: var(--control);
+		color: var(--text);
+		font-variant-numeric: tabular-nums;
+	}
+	.price {
+		color: var(--muted);
+	}
+	.price.free {
+		color: var(--accent-hover);
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.ev:hover {

@@ -211,6 +211,16 @@ export function seedEvents(now, { xss = false, big = false, bench = false } = {}
 	// (di domenica il weekend è ieri e oggi: serve un evento di oggi).
 	if (big) for (let i = 0; i < 60; i++) events.push(bigEvent('torino', 'torino', i, true));
 	if (bench) for (let i = 0; i < 103; i++) events.push(bigEvent('big', 'modena', i, false));
+	// Serie di date (#25) a Lecce, lontana da Modena e Torino (i loro test contano gli eventi): una di 25 date, che senza
+	// raggruppamento riempirebbe più di una pagina, e una coppia, che resta sotto soglia.
+	if (big || bench) {
+		const { lat, lng } = places.lecce;
+		const geohash = geohashForLocation([lat, lng]);
+		const date = (/** @type {string} */ id, /** @type {string} */ title, /** @type {string} */ venueName, /** @type {number} */ day) =>
+			ev(id, 'lecce', { title, venueName, category: 'music', startTime: at(day, 21), endTime: at(day, 23), lat, lng, geohash });
+		for (let i = 0; i < 25; i++) events.push(date(`serie${i}`, 'Concerto sotto le stelle', 'Teatro Romano', i + 1));
+		for (let i = 0; i < 2; i++) events.push(date(`coppia${i}`, 'Serata di poesia', 'Castello Carlo V', i + 2));
+	}
 
 	return events;
 }

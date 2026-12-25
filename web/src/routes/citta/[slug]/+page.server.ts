@@ -5,6 +5,7 @@ import { applyFilter, filterFromParams, groupingFor } from '$lib/filters';
 import { hasCoords } from '$lib/geo';
 import { inFeed } from '$lib/ics';
 import { sections } from '$lib/sections';
+import { expandSeries, groupSeries } from '$lib/series';
 import { EMPTY_FILTER } from '$lib/filters';
 import { indexable, indexableTagli, nextWeekend, taglioDescription, taglioParams, withTaglio, type Taglio } from '$lib/tagli';
 import { taglioH1 } from '$lib/server/tagli';
@@ -69,11 +70,14 @@ export const load = (async ({ params, setHeaders, url }) => {
 	}
 	const common = { ...meta, feed, taglio, tagli, landing };
 	// Città piccola: tutto nell'HTML, il browser filtra come sempre.
-	if (liveCount <= PAGE_SIZE) return { ...common, events, all: true, total: liveCount, liveCount, pagina: 1, pages: 1, sectionCounts: null };
+	if (liveCount <= PAGE_SIZE) return { ...common, events, all: true, total: liveCount, cards: 0, liveCount, pagina: 1, pages: 1, sectionCounts: null };
 
 	// Città grande: la pagina ?pagina=N della lista già filtrata (filtri dell'URL, più il taglio) e ordinata per sezioni.
 	const filter = withTaglio(filterFromParams(url.searchParams), taglio);
-	const groups = sections(applyFilter(events, filter, now, null), now, groupingFor(filter, now));
+	const matching = applyFilter(events, filter, now, null);
+	const { heads, dates } = groupSeries(matching);
+	const groups = sections(heads, now, groupingFor(filter, now));
+	// Si pagina per card: una serie di date non si spezza tra due pagine.
 	const list = groups.flatMap((g) => g.events);
 	const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
 	const asked = Number(url.searchParams.get('pagina'));
@@ -85,5 +89,6 @@ export const load = (async ({ params, setHeaders, url }) => {
 		redirect(302, to.pathname + to.search);
 	}
 	const sectionCounts = Object.fromEntries(groups.map((g) => [g.key, g.events.length]));
-	return { ...common, events: list.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE), all: false, total: list.length, liveCount, pagina, pages, sectionCounts };
+	const shown = expandSeries(list.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE), dates);
+	return { ...common, events: shown, all: false, total: matching.length, cards: list.length, liveCount, pagina, pages, sectionCounts };
 }) satisfies PageServerLoad;

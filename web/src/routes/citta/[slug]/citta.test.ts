@@ -159,6 +159,27 @@ describe('/citta/[slug]/[taglio] (#21)', () => {
 		vi.useRealTimers();		override = null;
 	});
 
+	it('si pagina per card: una serie a cavallo della 24ª non si spezza', async () => {
+		const mkAt = (id: string, h: number, over = {}) =>
+			fromData(id, { city: 'Lecco', citySlug: 'lecco', priceType: 'free', startTime: Date.now() + h * 3_600_000, endTime: Date.now() + (h + 1) * 3_600_000, ...over });
+		// 23 singoli, la prima data di una serie di 5 (le altre in coda), 5 singoli: 33 eventi, 29 card
+		override = [
+			...Array.from({ length: 23 }, (_, i) => mkAt(`a${i}`, i + 1)),
+			mkAt('serie0', 24, { title: 'Serie', venueName: 'Teatro' }),
+			...Array.from({ length: 5 }, (_, i) => mkAt(`b${i}`, 25 + i)),
+			...Array.from({ length: 4 }, (_, i) => mkAt(`serie${i + 1}`, 100 + i, { title: 'Serie', venueName: 'Teatro' }))
+		];
+		const { load } = await import('./+page.server');
+		const run = async (query: string) =>
+			(await load({ params: { slug: 'lecco' }, url: new URL(`https://x.it/citta/lecco${query}`), setHeaders() {} } as never)) as unknown as
+				{ events: { id: string }[]; total: number; cards: number; pages: number };
+		const one = await run('');
+		expect([one.total, one.cards, one.pages, one.events.length]).toEqual([33, 29, 2, 28]);
+		expect(one.events.slice(23).map((e) => e.id)).toEqual(['serie0', 'serie1', 'serie2', 'serie3', 'serie4']);
+		expect((await run('?pagina=2')).events.map((e) => e.id)).toEqual(['b0', 'b1', 'b2', 'b3', 'b4']);
+		override = null;
+	});
+
 	it('alias e comune senza eventi conservano il taglio', async () => {
 		override = [];
 		await expect(run('', 'bozen')).rejects.toMatchObject({ status: 301, location: '/citta/bolzano/gratis' });

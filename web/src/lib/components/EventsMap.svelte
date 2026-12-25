@@ -10,6 +10,7 @@
 	import { baseMap, cssVar, loadLeaflet, type Leaflet } from '$lib/leaflet';
 	import { panNeeded, placePopover, zoomArea, zoomTarget, type Placement, type Reach, type Rect, type Size } from '$lib/mapPopover';
 	import { motionMs } from '$lib/motion';
+	import { expandSeries, groupSeries } from '$lib/series';
 	import MapSheet from './MapSheet.svelte';
 
 	let {
@@ -405,32 +406,40 @@
 			interactive: false
 		}).addTo(layer);
 		const zoom = m.getZoom();
-		for (const c of clusterPoints(events.filter(hasCoords), (p) => m.project([p.lat, p.lng], zoom), CELL)) {
+		// Una serie di date è un punto solo (la sua prima data); i numeri contano sempre gli eventi.
+		const { heads, dates } = groupSeries(events.filter(hasCoords));
+		for (const c of clusterPoints(heads, (p) => m.project([p.lat, p.lng], zoom), CELL)) {
+			const items = expandSeries(c.items, dates).sort((a, b) => a.startTime - b.startTime);
+			const ids = items.map((i) => i.id);
 			if (c.items.length === 1) {
 				const e = c.items[0];
-				markers[e.id] = lib
+				const series = items.length > 1;
+				// Il pin di una serie apre l'elenco delle date, anche da 960 px.
+				const click = () => (series ? open(ids, null, { lat: e.lat, lng: e.lng, ...PIN }) : pin(e));
+				const marker = lib
 					.marker([e.lat, e.lng], { icon: pinIcon(lib, e), title: e.title })
-					.on('click', () => pin(e))
+					.on('click', click)
 					.on('mouseover', () => onhover?.(e.id))
 					.on('mouseout', () => onhover?.(null))
 					.addTo(layer);
-				label(markers[e.id], `${e.title}, ${formatWhen(e.startTime, e.endTime)}`);
-				activate(markers[e.id], () => pin(e));
+				label(marker, series ? `${e.title}, ${items.length} date: mostra elenco` : `${e.title}, ${formatWhen(e.startTime, e.endTime)}`);
+				activate(marker, click);
+				for (const id of ids) markers[id] = marker;
 				continue;
 			}
 			const bounds = lib.latLngBounds(c.items.map((i): [number, number] => [i.lat, i.lng]));
 			const samePlace = bounds.getNorthEast().equals(bounds.getSouthWest()) || zoom >= STACK_ZOOM;
 			const openCluster = () => {
-				if (samePlace) open(c.items.map((i) => i.id), null, { lat: c.lat, lng: c.lng, ...CLUSTER });
+				if (samePlace) open(ids, null, { lat: c.lat, lng: c.lng, ...CLUSTER });
 				else m.fitBounds(bounds, { padding: [48, 48], maxZoom: STACK_ZOOM });
 			};
 			const marker = lib
-				.marker([c.lat, c.lng], { icon: clusterIcon(lib, c.items.length), title: `${c.items.length} eventi in quest'area` })
+				.marker([c.lat, c.lng], { icon: clusterIcon(lib, items.length), title: `${items.length} eventi in quest'area` })
 				.on('click', openCluster)
 				.addTo(layer);
 			activate(marker, openCluster);
-			label(marker, `${c.items.length} eventi in quest'area: ${samePlace ? 'mostra elenco' : 'avvicina la mappa'}`);
-			for (const i of c.items) markers[i.id] = marker;
+			label(marker, `${items.length} eventi in quest'area: ${samePlace ? 'mostra elenco' : 'avvicina la mappa'}`);
+			for (const id of ids) markers[id] = marker;
 		}
 		applyHighlight();
 	}

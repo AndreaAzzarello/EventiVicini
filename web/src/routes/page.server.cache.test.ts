@@ -10,7 +10,7 @@ import { load } from './+page.server';
 const H = 3_600_000;
 const comune = { name: 'Modena', slug: 'modena', province: 'MO', lat: 44.65, lng: 10.93, events: 40 };
 const regions = [{ slug: 'emilia-romagna', name: 'Emilia-Romagna', comuni: [comune] }];
-const ev = (i: number) => ({ id: `e${i}`, title: `Evento ${i}`, startTime: Date.now() + H, endTime: Date.now() + 2 * H, category: 'music', priceType: 'free', lat: 44.65, lng: 10.93, city: 'Modena', citySlug: 'modena', tags: [] });
+const ev = (i: number) => ({ id: `e${i}`, title: `Evento ${i}`, startTime: Date.now() + H, endTime: Date.now() + 2 * H, category: 'music', priceType: 'free', venueName: '', lat: 44.65, lng: 10.93, city: 'Modena', citySlug: 'modena', tags: [] });
 const around = (n: number, complete = true) => ({ events: Array.from({ length: n }, (_, i) => ev(i)), fetched: { lat: 44.65, lng: 10.95, km: 29 }, complete, version: '7' });
 
 let headers: Record<string, string>;
@@ -47,6 +47,21 @@ describe('home: intestazioni di cache', () => {
 		expect(headers['cache-control']).toBe(HTML_CACHE);
 		expect(d).toMatchObject({ partial: true, total: 40, version: '7' });
 		expect((d.events as unknown[]).length).toBe(12);
+	});
+
+	it('serie di date: nell’HTML 12 card con tutte le loro date, totale in eventi e sezioni in card', async () => {
+		// 10 singoli, poi la prima data di una serie di 20 (le altre dopo tutti), poi 5 singoli: 35 eventi, 16 card
+		const at = (i: number, h: number) => ({ ...ev(i), startTime: Date.now() + h * H, endTime: Date.now() + (h + 1) * H });
+		const events = [
+			...Array.from({ length: 10 }, (_, i) => at(i, i + 1)),
+			...Array.from({ length: 20 }, (_, i) => ({ ...at(100 + i, i ? 100 + i : 11), title: 'Serie', venueName: 'Teatro' })),
+			...Array.from({ length: 5 }, (_, i) => at(10 + i, 12 + i))
+		];
+		vi.mocked(store.eventsAround).mockResolvedValue({ ...around(0), events } as never);
+		const d = await run();
+		expect(d).toMatchObject({ partial: true, total: 35 });
+		expect((d.events as unknown[]).length).toBe(31); // 11 singoli e le 20 date della serie
+		expect(Object.values(d.sectionCounts as Record<string, number>).reduce((n, c) => n + c, 0)).toBe(16);
 	});
 
 	it('lista incompleta: no-store', async () => {

@@ -6,11 +6,12 @@ import { DEFAULT_PLACE, type ChosenPlace } from '$lib/geo';
 import type { Event } from '$lib/event';
 import { autoRadius, balancedPlaces, nearestWithEvents, placeFromEvents, placeFromParams, regionsWithEvents } from '$lib/places';
 import { sections } from '$lib/sections';
+import { expandSeries, groupSeries } from '$lib/series';
 import { pickWeekend } from '$lib/weekend';
 import { coverage, eventsAround, eventsInCityList, weekendEventsList } from '$lib/server/firestore';
 import type { PageServerLoad } from './$types';
 
-/** Card nell'HTML del server: oltre, il resto arriva da /api/events dopo l'idratazione (render di centinaia di card = CPU del Worker, #51). */
+/** Card nell'HTML del server (una serie di date è una card sola, con tutte le sue date): oltre, il resto arriva da /api/events dopo l'idratazione (render di centinaia di card = CPU del Worker, #51). */
 const SSR_CARDS = 12;
 
 // SSR sul luogo dell'URL (?luogo=slug oppure ?nome=&lat=&lng=). I filtri si applicano nel browser; la posizione salvata
@@ -80,11 +81,13 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
 		// Con i filtri dell'URL le card sono già quelle che il browser mostrerebbe: le prime SSR_CARDS vanno nell'HTML, con i conteggi
 		// dell'elenco intero (titoli di sezione e riepilogo senza salti). `fetched.km = 0` fa scaricare la lista completa dopo l'idratazione.
 		const now = Date.now();
-		const groups = sections(applyFilter(nearby, filter, now, place), now, groupingFor(filter, now));
-		const total = groups.reduce((n, g) => n + g.events.length, 0);
-		if (total <= SSR_CARDS) return done({ ...base, events: nearby, fetched, error: '', popular: null, partial: false, total, sectionCounts: null, version });
+		const matching = applyFilter(nearby, filter, now, place);
+		const { heads, dates } = groupSeries(matching);
+		const groups = sections(heads, now, groupingFor(filter, now));
+		const total = matching.length; // eventi (il riepilogo); i conteggi di sezione sono card
+		if (heads.length <= SSR_CARDS) return done({ ...base, events: nearby, fetched, error: '', popular: null, partial: false, total, sectionCounts: null, version });
 		const sectionCounts = Object.fromEntries(groups.map((g) => [g.key, g.events.length]));
-		const first = groups.flatMap((g) => g.events).slice(0, SSR_CARDS);
+		const first = expandSeries(groups.flatMap((g) => g.events).slice(0, SSR_CARDS), dates);
 		return done({ ...base, events: first, fetched: { lat: place.lat, lng: place.lng, km: 0 }, error: '', popular: null, partial: true, total, sectionCounts, version });
 	} catch (e) {
 		console.error(e);
