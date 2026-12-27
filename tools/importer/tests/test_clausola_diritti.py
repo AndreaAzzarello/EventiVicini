@@ -66,6 +66,8 @@ def test_clausola_in_testo_sintetico(testo, atteso):
     "L'uso commerciale è vietato.",
     "Il sito è destinato a uso personale e non commerciale.",
     "È vietato qualsiasi uso commerciale.",
+    "E' vietata la riproduzione dei contenuti di questo sito web ad uso commerciale o comunque al fine di trarne una qualsiasi utilità.",
+    "Tutti i contenuti possono essere scaricati o utilizzati solo secondo le modalità previste dai diritti stessi e comunque non per uso commerciale.",
     "È vietato l'uso commerciale dei contenuti.",
     "Non è consentito l'uso commerciale dei contenuti.",
     "Uso commerciale dei contenuti vietato.",

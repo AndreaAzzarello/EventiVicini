@@ -91,6 +91,7 @@ _NO = r"(?:vietat\w|non\s+(?:è\s+|sono\s+)?(?:consentit|ammess|permess|autorizz
 NON_COMMERCIAL = re.compile(rf"(?:senza|non per|non a)\s+(?:alcun[oa]?\s+)?{_FINE}\s+{_LUCRO}|{_FINE}\s+non\s+(?:commercial[ei]|lucrativ[io])|"
                             rf"(?:uso|utilizzo|riutilizzo)\s+(?:(?:strettamente\s+)?personale\s+e\s+)?non\s+commerciale|"
                             rf"{_NO}\s+(?:l['’]\s*|la\s+|il\s+|ogni\s+|qualsiasi\s+|qualunque\s+)?(?:{_USO})|(?:{_USO})[^.,;]{{0,40}}?\b{_NO}|"
+                            rf"\bnon\s+(?:per|ad)\s+uso\s+commerciale|\b(?:nulla|vietat\w)\b[^.;]{{0,160}}?\bad?\s+uso\s+commerciale|"
                             rf"(?:ad\s+esclusione\s+d\w+|esclus[oi])\s+(?:i\s+)?{_FINE}\s+{_LUCRO}|"
                             rf"\b(?:non|nulla|nessun\w*|vietat\w)\b[^.]{{0,160}}?\b(?:per|a|con)\s+{_FINE}\s+{_LUCRO}", re.I)
 REUSE = re.compile(r"\buso\b|utilizz|scaric|riprodott|riprodur|riproduzion|copiat|modificat|rivendut|riuso|riutilizz|distribuit|materiale|contenut|commercializz", re.I)
