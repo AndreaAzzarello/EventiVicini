@@ -44,6 +44,6 @@ def test_l_artifact_parte_anche_se_scarica_scade():
     import scarica
     job = WF.split("\n  scarica:\n")[1]
     job_min = int(re.search(r"^    timeout-minutes: (\d+)", job, re.M)[1])
-    step_min = int(re.search(r"- name: Scarica\n        timeout-minutes: (\d+)", job)[1])
+    step_min = int(re.search(r"- name: Scarica\n        id: scarica\n        timeout-minutes: (\d+)", job)[1])
     assert scarica.DEADLINE / 60 < step_min < job_min
-    assert "upload-artifact@v6\n        if: ${{ !cancelled() }}" in job
+    assert "upload-artifact@v6\n        if: ${{ !cancelled() && steps.scarica.outcome != 'skipped' }}" in job  # mai la cartella di un giro prima
