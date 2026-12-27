@@ -1,5 +1,5 @@
 import { MAX_DAYS, allDay, romeParts } from './dates';
-import { eventSource, type Event } from './event';
+import { eventSource, isCancelled, type Event } from './event';
 
 /** RFC 5545 §3.1: righe di al massimo 75 ottetti, le continuazioni iniziano con uno spazio. Non spezza i caratteri UTF-8. */
 export function foldLine(line: string): string {
@@ -55,6 +55,7 @@ function vevent(e: Event, url: string, description: string, now: number, extra: 
 		`DTSTAMP:${utc(now)}`,
 		...when(e),
 		`SUMMARY:${esc(e.title)}`,
+		isCancelled(e) ? 'STATUS:CANCELLED' : '',
 		description && `DESCRIPTION:${esc(description)}`,
 		location && `LOCATION:${esc(location)}`,
 		e.approxLocation ? '' : `GEO:${e.lat.toFixed(6)};${e.lng.toFixed(6)}`,

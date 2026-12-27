@@ -35,3 +35,11 @@ describe('EventCard di una serie di date (#25)', () => {
 	});
 	it('senza serie non c’è elenco', () => expect(card(44.65, 10.93)).not.toContain('<details'));
 });
+
+describe('EventCard di un evento annullato (#41)', () => {
+	const html = (title: string) => render(EventCard, { props: { event: { ...event, title }, now } }).body;
+	it('etichetta di testo solo per gli annullati', () => {
+		expect(html('Concerto annullato')).toMatch(/class="tag-cancelled[^>]*>.*Annullato<\/span>/s);
+		expect(html('Concerto')).not.toContain('tag-cancelled');
+	});
+});

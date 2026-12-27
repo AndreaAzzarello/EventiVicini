@@ -3,7 +3,7 @@
 
 import { romeParts, shortDate } from './dates';
 import { fontiLicenze } from './data/fonti-licenze';
-import { slugify } from './text';
+import { deaccent, slugify } from './text';
 
 export const CATEGORIES = {
 	music: 'Musica',
@@ -272,6 +272,15 @@ export function ticketVendor(url: string): string | null {
 
 /** Biglietti fuori vendita (esauriti o non ancora in vendita): l'importer lo segna con il tag "offsale". */
 export const ticketsOffSale = (e: Pick<Event, 'tags'>) => e.tags.includes('offsale');
+
+// Sul testo senza accenti e minuscolo: «non annullato», «non è / non sarà annullata».
+const NOT_CANCELLED = /\bnon\s+(?:(?:e['’]?|sara['’]?|sono|saranno|viene|vengono|verra['’]?|verranno|va|piu|stat[oaie])\s+)*annullat[oaie]\b/g;
+
+/** Nessuna fonte ha un campo utilizzabile (#41): lo dice il titolo. Se è rinviato o ha una nuova data non è annullato. */
+export function isCancelled(e: Pick<Event, 'title'>): boolean {
+	const title = deaccent(e.title);
+	return /\bannullat[oaie]\b/.test(title.replace(NOT_CANCELLED, '')) && !/rinviat|nuova data/.test(title);
+}
 
 export const ticketLabel = (url: string) => {
 	const vendor = ticketVendor(url);

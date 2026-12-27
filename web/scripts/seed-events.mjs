@@ -132,6 +132,8 @@ export function seedEvents(now, { xss = false, big = false, bench = false } = {}
 		ev('seedBolzano', 'bolzano', { title: 'Mercatino di Natale in Piazza Walther', category: 'market', startTime: at(2, 10), endTime: at(2, 20) }),
 		ev('seedCesena', 'cesena', { title: 'Sagra della piadina', category: 'food', approxLocation: true, startTime: at(2, 12), endTime: at(2, 22) }),
 		ev('seedAosta', 'aosta', { title: 'Concerto al Teatro Romano', category: 'music', startTime: at(3, 20), endTime: at(3, 22) }),
+		// annullato con biglietti (#41): e2e/annullato.spec.ts. Lontano dagli altri di Aosta, per avere un pin suo.
+		ev('seedAnnullato', 'aosta', { title: 'Teatro in piazza - SPETTACOLO ANNULLATO', category: 'culture', priceType: 'premium', startTime: at(4, 21), endTime: at(4, 23), lat: places.aosta.lat + 0.03, lng: places.aosta.lng + 0.03, geohash: geohashForLocation([places.aosta.lat + 0.03, places.aosta.lng + 0.03]), ticketUrl: 'https://example.org/biglietti-annullato' }),
 		ev('seedFinito', 'modena', { title: 'Evento già concluso', startTime: at(-3, 10), endTime: at(-3, 12) })
 	];
 

@@ -1,5 +1,5 @@
 import { romeParts } from './dates';
-import type { Event } from './event';
+import { isCancelled, type Event } from './event';
 
 /** ISO 8601 con offset italiano (+01:00 / +02:00), come chiede schema.org. */
 export function isoRome(ms: number): string {
@@ -13,6 +13,7 @@ export function isoRome(ms: number): string {
 
 /** schema.org/Event. Mai submittedBy: chi propone resta anonimo. */
 export function eventJsonLd(e: Event, url: string) {
+	const cancelled = isCancelled(e);
 	return {
 		'@context': 'https://schema.org',
 		'@type': 'Event',
@@ -20,7 +21,7 @@ export function eventJsonLd(e: Event, url: string) {
 		description: e.shortDescription || undefined,
 		startDate: isoRome(e.startTime),
 		endDate: isoRome(Math.max(e.endTime, e.startTime)),
-		eventStatus: 'https://schema.org/EventScheduled',
+		eventStatus: `https://schema.org/${cancelled ? 'EventCancelled' : 'EventScheduled'}`,
 		eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
 		url,
 		image: e.imageUrl ? [e.imageUrl] : undefined,
@@ -37,7 +38,7 @@ export function eventJsonLd(e: Event, url: string) {
 			geo: { '@type': 'GeoCoordinates', latitude: e.lat, longitude: e.lng }
 		},
 		offers:
-			e.ticketUrl || e.priceType === 'free'
+			!cancelled && (e.ticketUrl || e.priceType === 'free')
 				? {
 						'@type': 'Offer',
 						url: e.ticketUrl || url,

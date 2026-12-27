@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { romeTime } from './dates';
-import { PRICE_TYPES, compareEvents, linkKey, normalizeLink, validateSourceLink, eventSource, eventPath, fromData, hostLabel, runningLabel, idFromSlug, parseTags, safeImageUrl, safeUrl, slugify, ticketLabel, ticketVendor, ticketsOffSale, validateEvent, type EventInput } from './event';
+import { PRICE_TYPES, compareEvents, linkKey, normalizeLink, validateSourceLink, eventSource, eventPath, fromData, hostLabel, runningLabel, idFromSlug, isCancelled, parseTags, safeImageUrl, safeUrl, slugify, ticketLabel, ticketVendor, ticketsOffSale, validateEvent, type EventInput } from './event';
 
 const sample = (over: Partial<EventInput> = {}): EventInput => ({
 	title: 'Concerto in piazza',
@@ -209,6 +209,27 @@ describe('PRICE_TYPES', () => {
 		expect(fromData('x', { priceType: 'unknown' }).priceType).toBe('unknown');
 		expect(fromData('x', { priceType: 'strano' }).priceType).toBe('unknown'); // mai gratis per ripiego: il filtro «Gratis» resta affidabile
 	});
+});
+
+describe('isCancelled', () => {
+	it.each([
+		'EVENTO ANNULLATO: Cena in bianco',
+		'Exodus - Tributo a Lucio Battisti - EVENTO ANNULLATO',
+		'ANNULLATO - Woman in rock',
+		'Festa d’Autunno annullata causa condizioni meteo avverse'
+	])('annullato: %s', (title) => expect(isCancelled({ title })).toBe(true));
+	it.each([
+		'RINVIATA al 7 gennaio 2027 – Assemblea pubblica',
+		'Annullo filatelico speciale',
+		'Il movimento sospeso',
+		'Concerto annullato, nuova data il 3 marzo',
+		'Spettacolo annullato e rinviato a sabato',
+		'La festa non annullata',
+		'Il mercatino non è annullato',
+		'La sagra non sarà annullata',
+		'Concerto NON E’ ANNULLATO',
+		'Il concerto non è più annullato'
+	])('non annullato: %s', (title) => expect(isCancelled({ title })).toBe(false));
 });
 
 describe('ticketsOffSale', () => {
