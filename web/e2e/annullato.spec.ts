@@ -39,9 +39,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 		await expect(card.getByText('Annullato', { exact: true })).toBeVisible();
 		await check('preferiti');
 
-		await page.goto('/?luogo=aosta&vista=mappa');
-		// I due eventi di Aosta partono raggruppati: il tocco sul gruppo avvicina e li separa.
-		await page.getByRole('button', { name: /2 eventi in quest'area/ }).click();
+		// Con la ricerca resta un evento solo: il pin è singolo, qualunque siano gli altri eventi di Aosta e lo zoom.
+		await page.goto('/?luogo=aosta&vista=mappa&q=spettacolo+annullato');
 		const pin = page.locator('.leaflet-marker-icon[title*="ANNULLATO"]');
 		await expect(pin.locator('svg.lucide-ban')).toBeAttached();
 		await pin.click();
