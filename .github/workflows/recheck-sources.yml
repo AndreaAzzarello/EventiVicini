@@ -108,7 +108,7 @@ jobs:
       # Il riepilogo (rivalutati / attivati / ancora respinti, per regione) va in GITHUB_STEP_SUMMARY.
       - name: Ricontrollo
         run: >
-          python activate.py --tutte --only-reason "nessun evento futuro valido" --workers 12
+          python activate.py --tutte --only-reason "nessun evento futuro valido" --workers 12 --salta-subnet-mac
           ${{ inputs.dry_run && '--dry-run' || '' }}
 
       # La tabella delle licenze si rigenera sempre dai CSV, anche in dry_run (in quel caso non si committa).

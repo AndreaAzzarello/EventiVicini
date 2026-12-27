@@ -503,3 +503,12 @@ def test_nessuna_fonte_api_attiva_ha_il_sito_in_http():
     http = [f"{r['regione']}/{r['comune']}" for r in read_rows() if r["stato"] == "attivo" and r["cms"] in ("wordpress-dci", "plone")
             and r["sito"].startswith("http://")]
     assert http == []
+
+
+def test_detect_usa_il_limite_per_ip(monkeypatch):
+    gates = []
+    monkeypatch.setattr(detect_cms, "read_rows", lambda: [row(sito="https://s.it")])
+    monkeypatch.setattr(detect_cms, "write_rows", lambda rows: None)
+    monkeypatch.setattr(detect_cms, "detect", lambda f, sito: gates.append(f.gate) or {"cms": "altro", "stato": "da_verificare", "note": ""})
+    assert detect_cms.main(["--force"]) == 0
+    assert gates[0].ip_interval == 1.0
