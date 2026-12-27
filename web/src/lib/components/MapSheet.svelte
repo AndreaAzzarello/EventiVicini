@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Ban from '@lucide/svelte/icons/ban';
 	import Clock from '@lucide/svelte/icons/clock';
 	import ListIcon from '@lucide/svelte/icons/list';
 	import MapPin from '@lucide/svelte/icons/map-pin';
@@ -8,7 +9,7 @@
 	import ZoomIn from '@lucide/svelte/icons/zoom-in';
 	import { CATEGORY_ICONS } from '$lib/categoryIcons';
 	import { formatWhen } from '$lib/dates';
-	import { CATEGORIES, eventPath, PRICE_TYPES, type Event } from '$lib/event';
+	import { CATEGORIES, eventPath, isCancelled, PRICE_TYPES, type Event } from '$lib/event';
 	import { fmtNum } from '$lib/format';
 	import { imageFallback } from '$lib/imageFallback';
 	import { imageSources } from '$lib/images';
@@ -99,7 +100,7 @@
 			{/if}
 			<div class="head">
 				<div class="text">
-					<p class="kicker"><Icon size={16} aria-hidden="true" />{CATEGORIES[active.category]}</p>
+					<p class="kicker"><Icon size={16} aria-hidden="true" />{CATEGORIES[active.category]}{#if isCancelled(active)}<span class="tag-cancelled"><Ban size={16} aria-hidden="true" />Annullato</span>{/if}</p>
 					<h2 id="sheet-title" class="title" bind:this={heading} tabindex="-1">{active.title}</h2>
 				</div>
 				<div class="media" aria-hidden="true">
@@ -149,6 +150,7 @@
 				{#each group.slice(0, MAX_LIST) as e (e.id)}
 					<li>
 						<button type="button" onclick={() => onpick(e.id)}>
+							{#if isCancelled(e)}<span class="tag-cancelled"><Ban size={16} aria-hidden="true" />Annullato</span>{/if}
 							<span class="t">{e.title}</span>
 							<span class="w">{formatWhen(e.startTime, e.endTime)}</span>
 						</button>
@@ -267,6 +269,7 @@
 	/* Testo in --text, solo l'icona nel colore della categoria */
 	.kicker {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-1);
 		margin: 0 0 var(--space-1);

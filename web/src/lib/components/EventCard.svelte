@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Baby from '@lucide/svelte/icons/baby';
+	import Ban from '@lucide/svelte/icons/ban';
 	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Clock from '@lucide/svelte/icons/clock';
 	import MapPin from '@lucide/svelte/icons/map-pin';
@@ -7,7 +8,7 @@
 	import { getContext } from 'svelte';
 	import { CATEGORY_ICONS } from '$lib/categoryIcons';
 	import { allDay, formatTime, romeParts, sentence, shortDate, shortDay } from '$lib/dates';
-	import { CATEGORIES, eventPath, isForKids, isFree, PRICE_TYPES, runningLabel, type Event } from '$lib/event';
+	import { CATEGORIES, eventPath, isForKids, isCancelled, isFree, PRICE_TYPES, runningLabel, type Event } from '$lib/event';
 	import { isPlainClick, openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { distanceKm, hasCoords, type LatLng } from '$lib/geo';
@@ -94,7 +95,7 @@
 		{/if}
 	</div>
 	<div class="body">
-		<p class="kicker"><CategoryIcon size={16} aria-hidden="true" />{CATEGORIES[event.category]}{#if running === 'Mostra'}<span> · Mostra</span>{/if}</p>
+		<p class="kicker"><CategoryIcon size={16} aria-hidden="true" />{CATEGORIES[event.category]}{#if running === 'Mostra'}<span> · Mostra</span>{/if}{#if isCancelled(event)}<span class="tag-cancelled"><Ban size={16} aria-hidden="true" />Annullato</span>{/if}</p>
 		<h3><a href={eventPath(event)} class="stretched" data-sveltekit-preload-data={overlay ? 'off' : undefined} onclick={open}>{event.title}</a></h3>
 		<ul class="facts">
 			<li><Clock size={16} aria-hidden="true" /><span>{when(event)}</span></li>
@@ -219,6 +220,7 @@
 	}
 	.kicker {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-1);
 		margin: 0 0 var(--space-1);

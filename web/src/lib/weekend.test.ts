@@ -88,6 +88,13 @@ describe('pickWeekend', () => {
 	});
 });
 
+describe('pickWeekend e annullati', () => {
+	it('un evento annullato non si propone in home', () => {
+		const events = [ev('A', 'R1'), ev('B', 'R2'), ev('C', 'R3'), ev('D', 'R4', { title: 'Sagra annullata' })];
+		expect(pickWeekend(events, events[0].startTime - 3_600_000).map((e) => e.city).sort()).toEqual(['A', 'B', 'C']);
+	});
+});
+
 describe('pickWeekend dopo la domenica', () => {
 	// L'import di domenica porta anche il weekend successivo (tools/importer/weekend.py, `windows`): lunedì 00:30 la fascia non sparisce.
 	const SUN = ms('2026-11-29T08:17:00+01:00');

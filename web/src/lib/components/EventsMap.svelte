@@ -1,9 +1,10 @@
 <script lang="ts">
+	import Ban from '@lucide/svelte/icons/ban';
 	import { mount, onMount, tick, unmount, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { CATEGORY_ICONS } from '$lib/categoryIcons';
 	import { clusterPoints } from '$lib/cluster';
-	import type { Event } from '$lib/event';
+	import { isCancelled, type Event } from '$lib/event';
 	import { formatWhen } from '$lib/dates';
 	import { fmtNum } from '$lib/format';
 	import { hasCoords, type LatLng } from '$lib/geo';
@@ -352,7 +353,8 @@
 		const icon = document.createElement('span');
 		icon.className = 'ev-pin-icon';
 		pin.append(icon);
-		mounted.push(mount(CATEGORY_ICONS[e.category], { target: icon, props: { size: 16, 'aria-hidden': 'true' } }));
+		// annullato: cambia la forma, non solo il colore (il titolo, in title e aria-label, lo dice già)
+		mounted.push(mount(isCancelled(e) ? Ban : CATEGORY_ICONS[e.category], { target: icon, props: { size: 16, 'aria-hidden': 'true' } }));
 		// la punta della goccia (angolo ruotato di 45°) sta a ~23 px sotto il centro del riquadro da 32
 		return lib.divIcon({ className: 'ev-marker-wrap', html: pin, iconSize: [32, 32], iconAnchor: [PIN.half, PIN.up] });
 	}

@@ -44,3 +44,13 @@ describe('eventJsonLd: prezzo', () => {
 		expect(d.isAccessibleForFree).toBe(true);
 	});
 });
+
+describe('eventJsonLd: annullato', () => {
+	it('EventCancelled, date invariate e nessuna offerta', () => {
+		const e = { ...xssUno(), title: 'Concerto annullato', priceType: 'free' as const, ticketUrl: 'https://example.test/t' };
+		const d = eventJsonLd(e, 'https://example.test/x');
+		expect(d.eventStatus).toBe('https://schema.org/EventCancelled');
+		expect(d.startDate).toBe(eventJsonLd({ ...e, title: 'Concerto' }, 'https://example.test/x').startDate);
+		expect(d.offers).toBeUndefined();
+	});
+});

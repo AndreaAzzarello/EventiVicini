@@ -2,7 +2,7 @@
 // I candidati arrivano da bundles/weekend (tools/importer/weekend.py), già filtrati per la finestra del giorno dell'import:
 // qui si rifiltra sull'ora di adesso (la lista resta in cache fino a 3 ore) e si scelgono quelli da mostrare.
 import { dayInput, romeParts, romeTime } from './dates';
-import type { Event } from './event';
+import { isCancelled, type Event } from './event';
 
 /** Eventi mostrati nella fascia. */
 export const WEEKEND_COUNT = 5;
@@ -37,7 +37,7 @@ export function pickWeekend(events: Event[], now: number, count = WEEKEND_COUNT)
 	const [from, to] = weekendWindow(now);
 	const seed = dayInput(now);
 	const candidates = events
-		.filter((e) => !e.longRunning && !e.approxLocation && e.citySlug && e.lat && e.lng && e.endTime >= now && e.startTime >= from && e.startTime <= to)
+		.filter((e) => !e.longRunning && !e.approxLocation && !isCancelled(e) && e.citySlug && e.lat && e.lng && e.endTime >= now && e.startTime >= from && e.startTime <= to)
 		.map((e) => ({ e, rank: fnv(`${seed}|${e.id}`) }))
 		.sort((a, b) => a.rank - b.rank || (a.e.id < b.e.id ? -1 : 1));
 	const cities = new Set<string>();

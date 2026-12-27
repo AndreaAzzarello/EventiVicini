@@ -16,7 +16,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Share2 from '@lucide/svelte/icons/share-2';
 	import Ticket from '@lucide/svelte/icons/ticket';
-	import { CATEGORIES, PRICE_TYPES, cityPath, eventPath, eventSource, hostLabel, type Event, isForKids, runningLabel, ticketLabel, ticketsOffSale, ticketVendor } from '$lib/event';
+	import { CATEGORIES, PRICE_TYPES, cityPath, eventPath, eventSource, hostLabel, type Event, isCancelled, isForKids, runningLabel, ticketLabel, ticketsOffSale, ticketVendor } from '$lib/event';
 	import { fmtNum } from '$lib/format';
 	import { distanceKm, hasCoords, type ChosenPlace } from '$lib/geo';
 	import { imageFallback } from '$lib/imageFallback';
@@ -49,7 +49,8 @@
 	// Sito dell'organizzatore (Open Data Hub, #74): link di terzi in uscita, come i biglietti rel nofollow; il testo è l'host
 	const infoHost = $derived(e.infoUrl ? hostLabel(e.infoUrl) : '');
 	const vendor = $derived(e.ticketUrl ? ticketVendor(e.ticketUrl) : null);
-	const offSale = $derived(ticketsOffSale(e));
+	const cancelled = $derived(isCancelled(e));
+	const offSale = $derived(cancelled || ticketsOffSale(e));
 	// Biglietti acquistabili: nella scheda sovrapposta sono l'azione principale; senza, lo è «Aggiungi al calendario».
 	const hasTicket = $derived(!!e.ticketUrl && !offSale);
 	const img = $derived(e.imageUrl ? imageSources(e.imageUrl, 'hero') : null);
@@ -94,7 +95,9 @@
 				<Ticket size={20} aria-hidden="true" /> {ticketLabel(e.ticketUrl)}
 			</a>
 		{/if}
-		<button class="btn cal" class:btn-primary={panel && !hasTicket} onclick={downloadIcs}><Calendar size={20} aria-hidden="true" /> Aggiungi al calendario</button>
+		{#if !cancelled}
+			<button class="btn cal" class:btn-primary={panel && !hasTicket} onclick={downloadIcs}><Calendar size={20} aria-hidden="true" /> Aggiungi al calendario</button>
+		{/if}
 		<a class="btn" href={mapsUrl} target="_blank" rel="noopener noreferrer">
 			<Navigation size={20} aria-hidden="true" /> {e.approxLocation && e.city ? `Indicazioni per ${e.city}` : 'Indicazioni'}
 		</a>
@@ -104,7 +107,9 @@
 {/snippet}
 
 <div class="detail" class:panel data-cat={e.category}>
-	{#if ended}
+	{#if cancelled}
+		<p class="notice" role="note"><strong>Evento annullato.</strong> Controlla sulla fonte se ci sono novità.</p>
+	{:else if ended}
 		<p class="notice" role="note"><strong>Evento concluso.</strong> Lo lasciamo qui per memoria: cerca le prossime date in home.</p>
 	{/if}
 

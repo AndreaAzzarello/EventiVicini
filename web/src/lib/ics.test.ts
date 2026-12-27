@@ -225,3 +225,11 @@ describe('buildCityIcs', () => {
 		expect(ics).not.toContain('javascript:');
 	});
 });
+
+describe('buildIcs: annullato', () => {
+	const ics = (title: string) => buildIcs(fromData('a', { title, startTime: romeTime(2026, 11, 1, 20), endTime: romeTime(2026, 11, 1, 22) }), 'https://example.test/x');
+	it('STATUS:CANCELLED solo per gli annullati', () => {
+		expect(ics('Concerto annullato')).toContain('\r\nSTATUS:CANCELLED\r\n');
+		expect(ics('Concerto')).not.toContain('STATUS:');
+	});
+});

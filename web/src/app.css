@@ -285,6 +285,18 @@ textarea {
 	box-shadow: var(--shadow-card);
 }
 
+/* Evento annullato (card e anteprima sulla mappa): icona e testo, mai il solo colore. */
+.tag-cancelled {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+	color: var(--danger);
+	font-weight: var(--fw-strong);
+}
+p.kicker .tag-cancelled svg {
+	color: inherit;
+}
+
 /* Colore di categoria: --ink (icone, marker, motivi, etichette) e --tint (fondi tenui). Si usa con data-cat="<categoria>". */
 [data-cat='music'] {
 	--ink: var(--cat-music);
