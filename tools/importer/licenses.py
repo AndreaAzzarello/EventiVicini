@@ -3,6 +3,8 @@
 Uso:  python licenses.py                    # tutti i 27, scrive reports/licenze_er.md e aggiorna sources/*.csv
       python licenses.py --comune Imola     # solo alcuni (ripetibile; il report e il CSV coprono solo quelli)
       python licenses.py --no-csv           # non tocca i CSV
+      python licenses.py --clausole         # solo elenco delle fonti attive con clausola non commerciale (#163):
+                                            # rilegge la pagina citata nelle note, non scrive i CSV, riprende da dove si era fermato
 Per ogni sito cerca nella home (anche nel piè di pagina) e nei percorsi tipici le pagine "Note legali",
 "Termini d'uso", "Licenza", "Privacy", ne estrae la frase testuale sulla licenza e dice se riguarda i
 contenuti o solo il tema/software. Rispetta robots.txt (protego), 1 richiesta/s per host, UA del registro.
@@ -13,24 +15,30 @@ Il sito di una riga `sospeso` si legge solo se il comune è nominato con --comun
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from html import unescape
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
 
 from detect_cms import is_open, is_restrictive, license_of, links_of
-from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown
+from fetch import CACHE_DIR, RETRY_STATUS, Blocked, Fetcher, RobotsUnknown
 from geo import slugify
-from registry import PROTECTED, USER_AGENT, base_url, read_rows, write_rows
+from netcluster import NetGate, interleave
+from registry import PROTECTED, USER_AGENT, base_url, host_key, read_rows, write_rows
 
 EXTRA = {"modena", "formigine", "sassuolo", "mirandola"}
 REPORT = Path(__file__).parent / "reports" / "licenze_er.md"
+CLAUSES_REPORT = REPORT.with_name("clausole_non_commerciali.md")
+CLAUSES_STATE = CACHE_DIR / "clausole_nc.jsonl"  # un esito per riga, per riprendere; cancellalo per rifare tutto
+NOTE_URL = re.compile(r"licenza(?:\[[^\]]*\])?(?: conflitto)?: (https?://\S+)")
+MONEY = re.compile(r"lucr|commerc", re.I)
 LINK_TEXT = re.compile(r"note legali|termini d.uso|condizioni d.uso|licenz|privacy|condizioni di utilizzo|copyright|"
                        r"impressum|rechtliche hinweise|nutzungsbedingungen|nutzungshinweise|lizenz|datenschutz|"
                        r"mentions l[ée]gales|conditions d.utilisation|licence|confidentialit[ée]", re.I)
@@ -242,21 +250,154 @@ def render(results: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+def note_url(r: dict) -> str:
+    m = NOTE_URL.search(r["note"])
+    return m.group(1) if m else ""
+
+
+def source_key(r: dict) -> str:
+    return r["codice_istat"] or f"{r['regione']}/{r['comune']}"
+
+
+def cut(s: str, start: int, end: int) -> str:
+    """300 caratteri di `s` che contengono il pezzo trovato (se ci sta), fino al suo finale compreso."""
+    a = max(0, min(start - 150, len(s) - 300), min(end + 50, len(s)) - 300)
+    return s[a:a + 300]
+
+
+def check_clause(f: Fetcher, r: dict) -> dict:
+    """Esito di una fonte: presente / assente / non verificabile. `riprova`: errore passeggero, al prossimo lancio si rilegge.
+    "Assente" solo se la pagina contiene ancora la licenza aperta: una pagina anti-bot o la home non dicono nulla."""
+    url = note_url(r)
+    res = {"id": source_key(r), "url": url, "esito": "non verificabile", "pagina": url, "frase": "", "motivo": "",
+           "dubbie": [], "riprova": False}
+    if not url:
+        return res | {"motivo": "nessun URL nelle note"}
+    try:
+        final = url
+        for _ in range(5):  # il client non segue i rimandi: ogni passo passa da get(), che controlla il robots.txt
+            page = f.get(final)
+            if not page.has_redirect_location:
+                break
+            final = urljoin(final, page.headers["location"])
+            if host_key(final) != host_key(url):
+                return res | {"pagina": final, "motivo": "rimanda a un altro host"}
+        else:
+            return res | {"pagina": final, "motivo": "troppi rimandi"}
+        if page.status_code >= 400:
+            return res | {"motivo": f"HTTP {page.status_code}", "riprova": page.status_code in RETRY_STATUS}
+        ss = sentences(page.text)
+        res["pagina"] = final
+        res["dubbie"] = [cut(s, *m.span()) for s in ss if (m := MONEY.search(s)) and REUSE.search(s) and not non_commercial(s)][:5]
+        if s := next((s for s in ss if non_commercial(s)), ""):
+            m = NON_COMMERCIAL.search(s)
+            return res | {"esito": "presente", "frase": cut(s, *(m.span() if m else (0, 0)))}
+        if is_open(license_of(best_sentence(page.text))):
+            return res | {"esito": "assente"}
+        return res | {"motivo": "nella pagina non c'è la licenza aperta"}
+    except Blocked:
+        return res | {"motivo": "vietata da robots.txt"}
+    except RobotsUnknown:
+        return res | {"motivo": "robots.txt non raggiungibile", "riprova": True}
+    except Exception as e:  # una pagina rotta non deve fermare il giro
+        return res | {"motivo": f"errore {type(e).__name__}", "riprova": True}
+
+
+def read_state(path: Path) -> dict[str, dict]:
+    """id → ultimo esito. Una riga troncata da un'interruzione si salta."""
+    out = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+                out[rec["id"]] = rec
+            except (ValueError, KeyError, TypeError):
+                pass
+    return out
+
+
+def render_clauses(rows: list[dict], state: dict[str, dict]) -> str:
+    done = [(r, state[source_key(r)]) for r in rows if state.get(source_key(r), {}).get("url") == note_url(r)]
+    by = {k: [(r, a) for r, a in done if a["esito"] == k] for k in ("presente", "non verificabile", "assente")}
+    cell = lambda x: x.replace("|", "\\|")  # noqa: E731
+    name = lambda r: f"{r['comune']} ({r['provincia']})"  # noqa: E731
+    out = ["# Fonti attive: clausola non commerciale nella pagina della licenza", "",
+           "Generato da `python licenses.py --clausole`. Riconoscimento automatico sul solo italiano, da controllare a mano. "
+           "Guarda solo la pagina citata nelle note del registro: non altre pagine, PDF o testi caricati via JavaScript.", "",
+           f"- Fonti attive: {len(rows)}; ancora da controllare: {len(rows) - len(done)}"]
+    out += [f"- {k.capitalize()}: {len(v)}" for k, v in by.items()]
+    out += ["", "## Presente", "", "| comune | frase | pagina |", "|---|---|---|"]
+    out += [f"| {cell(name(r))} | «{cell(a['frase'])}» | {cell(a['pagina'])} |" for r, a in by["presente"]]
+    out += ["", "## Non verificabile", "", "| comune | motivo | pagina |", "|---|---|---|"]
+    out += [f"| {cell(name(r))} | {cell(a['motivo'])} | {cell(a['pagina'])} |" for r, a in by["non verificabile"]]
+    out += ["", "## Assente", "", ", ".join(name(r) for r, _ in by["assente"])]
+    odd: dict[str, list[str]] = {}
+    for _, a in done:
+        for s in a["dubbie"]:
+            odd.setdefault(s, []).append(a["pagina"])
+    out += ["", "## Frasi con lucro o commercio non classificate come clausola", ""]
+    out += [f"- «{s}» (pagine: {len(u)}, per esempio {u[0]})" for s, u in sorted(odd.items(), key=lambda x: -len(x[1]))]
+    return "\n".join(out) + "\n"
+
+
+def clauses(rows: list[dict], todo: list[dict], out: Path) -> int:
+    """Controlla le fonti di `todo` non ancora controllate; il report copre tutte le attive di `rows`. Non scrive i CSV."""
+    state = read_state(CLAUSES_STATE)
+    todo = [r for r in todo if (a := state.get(source_key(r))) is None or a["riprova"] or a["url"] != note_url(r)]
+    print(f"da controllare: {len(todo)}", flush=True)
+    gate = NetGate()
+    gate.net.prefetch(urlsplit(note_url(r)).netloc for r in todo if note_url(r))
+    todo = interleave(todo, lambda r: gate.net.subnet(urlsplit(note_url(r)).netloc))
+    CLAUSES_STATE.parent.mkdir(parents=True, exist_ok=True)
+    cut = CLAUSES_STATE.exists() and not CLAUSES_STATE.read_bytes().endswith(b"\n")
+    try:
+        with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=20) as client, \
+                open(CLAUSES_STATE, "a", encoding="utf-8") as log:
+            log.write("\n" * cut)
+            fetcher = Fetcher(client, cache_dir=CACHE_DIR, gate=gate)
+            pool = ThreadPoolExecutor(8)
+            pending = {pool.submit(check_clause, fetcher, r): r for r in todo}
+            try:
+                n = 0
+                while pending:
+                    # con timeout: su Windows un'attesa senza limite non sente Ctrl+C
+                    for job in wait(pending, timeout=1, return_when=FIRST_COMPLETED).done:
+                        r, a = pending.pop(job), job.result()
+                        n += 1
+                        state[a["id"]] = a
+                        log.write(json.dumps(a, ensure_ascii=False) + "\n")
+                        log.flush()
+                        print(f"{n}/{len(todo)} {r['comune']:<28} {a['esito']:<17} {a['motivo']}", flush=True)
+            finally:
+                pool.shutdown(cancel_futures=True)
+    finally:  # anche dopo Ctrl+C il report mostra quanto fatto
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(render_clauses(rows, state), encoding="utf-8")
+        print(f"report: {out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--comune", action="append", help="solo questo comune (ripetibile)")
     p.add_argument("--cms", help="tutti i comuni con questo CMS (es. design_comuni_html), non solo i candidati")
     p.add_argument("--regione", action="append", help="solo questa regione (ripetibile), per esempio lombardia")
-    p.add_argument("--out", type=Path, default=REPORT, help="file del report")
+    p.add_argument("--out", type=Path, help="file del report")
     p.add_argument("--conflitto", action="store_true",
                    help="solo le righe con marcatore `conflitto` (ricalcola dopo un cambio della regola sulle clausole)")
     p.add_argument("--no-csv", action="store_true", help="non aggiornare i CSV")
+    p.add_argument("--clausole", action="store_true", help="elenca le fonti attive con clausola non commerciale (non scrive i CSV)")
     args = p.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
 
     rows = read_rows()
     only = {c.lower() for c in args.comune} if args.comune else None
     regions = {slugify(x) for x in args.regione or []}
+    if args.clausole:
+        active = [r for r in rows if r["stato"] == "attivo"]
+        todo = [r for r in active if (not only or r["comune"].lower() in only) and (not regions or slugify(r["regione"]) in regions)]
+        return clauses(active, todo, args.out or CLAUSES_REPORT)
+    args.out = args.out or REPORT
     todo = [r for r in rows if r["sito"] and (only or r["stato"] != "sospeso") and (not regions or slugify(r["regione"]) in regions) and (r["comune"].lower() in only if only else
                                               (r["stato"] != "attivo" and "] conflitto" in r["note"]) if args.conflitto else                                              r["cms"] == args.cms if args.cms else
                                               r["stato"] == "candidato" or r["comune"].lower() in EXTRA)]
