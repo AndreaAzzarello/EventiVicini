@@ -403,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
                                               (r["stato"] != "attivo" and "] conflitto" in r["note"]) if args.conflitto else                                              r["cms"] == args.cms if args.cms else
                                               r["stato"] == "candidato" or r["comune"].lower() in EXTRA)]
     with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=True) as client:
-        fetcher = Fetcher(client, cache_dir=CACHE_DIR)
+        fetcher = Fetcher(client, cache_dir=CACHE_DIR, gate=NetGate())  # siti diversi sullo stesso IP: 1 richiesta/s in tutto
         with ThreadPoolExecutor(8) as pool:
             results = list(pool.map(lambda r: analyze(fetcher, r), todo))
     for r, a in zip(todo, results):
