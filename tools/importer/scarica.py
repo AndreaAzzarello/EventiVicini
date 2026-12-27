@@ -20,6 +20,7 @@ import json
 import logging
 import shutil
 import sys
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,6 +44,9 @@ LIST_FILE = HERE / "sources" / "mac-mini.txt"
 NET_PREFIX = "net:"
 # Secondi per fonte: dal Mac le fonti sane impiegano 5-45 s (misure del 12/11); oltre 3 minuti la fonte è bloccata, si segna in errore e si passa alla prossima.
 SOURCE_BUDGET = 180
+# Secondi per tutto il download: oltre, nessuna nuova richiesta e le fonti restanti vanno in errore. Sta sotto il timeout dello
+# step di scarica-fonti.yml, così il run finisce e l'artifact parte (#145).
+DEADLINE = 45 * 60
 LIVENESS_FILE = "_liveness.json"
 PENDING_FILE = "_pending.json"  # nello stato del Mac: eventi spariti da ricontrollare nei giorni dopo (non va nell'artifact)
 PENDING_MAX_DAYS = 14
@@ -77,14 +81,14 @@ def expand(names: list[str], nets: list[str], sources: dict, network: Network | 
     """`names` più le fonti comunali (non regionali) il cui host sta in una delle `nets`. Il DNS non è bloccato: si risolve l'host
     del sito come fa l'importer (`Network.subnet`). Un host che non si risolve non è in nessuna subnet e resta sulla rete.
     `only`: limita le fonti da risolvere (per esempio quelle della regione in corso)."""
-    out = list(names)
+    out = list(names)  # poi le subnet nell'ordine delle righe `net:`: allo scadere del tempo si perde per prima l'ultima aggiunta
     if not nets:
         return out
     network = network or Network()
     cand = [(n, a) for n, a in sources.items() if n not in out and not is_regional(a) and (only is None or only(a))]
     network.prefetch(urlsplit(a.base).netloc for _, a in cand)
-    wanted = set(nets)
-    out += sorted(n for n, a in cand if network.subnet(urlsplit(a.base).netloc) in wanted)
+    found = {n: network.subnet(urlsplit(a.base).netloc) for n, a in cand}
+    out += sorted((n for n in found if found[n] in nets), key=lambda n: (nets.index(found[n]), n))
     return out
 
 
@@ -96,16 +100,19 @@ def resolved_list(path: Path = LIST_FILE, sources: dict | None = None, network: 
 
 
 def download(names: list[str], out: Path, client: httpx.Client, now: datetime, horizon_days: int,
-             budget: float | None = None, subnet_of: Callable[[str], str | None] | None = None) -> dict[str, dict]:
+             budget: float | None = None, subnet_of: Callable[[str], str | None] | None = None,
+             deadline: float | None = None) -> dict[str, dict]:
     """Scrive un file per fonte e restituisce {nome: {"events": n, "error": str|None}}. Un nome sconosciuto o regionale
     è un errore dell'elenco, non della rete: non si scarica e si segnala.
     subnet_of (host → subnet): se un'intera subnet non si connette (MAX_CONNECT_FAILS fallimenti di connessione di fila, nessun
     successo in mezzo) le sue fonti restanti non si tentano: scrivono un file in errore, come un sito muto. Così un blocco anche
-    del Mac non consuma il tempo del job con centinaia di timeout."""
+    del Mac non consuma il tempo del job con centinaia di timeout.
+    deadline (secondi per tutto il giro): la fonte in corso si ferma alla richiesta successiva, le restanti non si tentano."""
     out.mkdir(parents=True, exist_ok=True)
     run.METER.attach(client)
     result: dict[str, dict] = {}
     fails: dict[str, int] = {}  # subnet → fallimenti di connessione consecutivi
+    started = time.monotonic()
     for name in names:
         source = run.SOURCES.get(name)
         if source is None or is_regional(source):
@@ -113,19 +120,25 @@ def download(names: list[str], out: Path, client: httpx.Client, now: datetime, h
             log.error("%s: %s", name, result[name]["error"])
             continue
         sub = subnet_of(urlsplit(source.base).netloc) if subnet_of else None
-        if sub and not sub.startswith("host:") and fails.get(sub, 0) >= MAX_CONNECT_FAILS:
-            error = f"subnet {sub} non raggiungibile nemmeno dal Mac ({MAX_CONNECT_FAILS} connessioni fallite di fila): non tentata"
-            _write(out, name, source, now, horizon_days, error, [])
-            result[name] = {"events": 0, "error": error}
+        left = None if deadline is None else deadline - (time.monotonic() - started)
+        skip = None
+        if left is not None and left <= 0:
+            skip = "tempo del job esaurito: non tentata"
+        elif sub and not sub.startswith("host:") and fails.get(sub, 0) >= MAX_CONNECT_FAILS:
+            skip = f"subnet {sub} non raggiungibile nemmeno dal Mac ({MAX_CONNECT_FAILS} connessioni fallite di fila): non tentata"
+        if skip:
+            _write(out, name, source, now, horizon_days, skip, [])
+            result[name] = {"events": 0, "error": skip}
             continue
-        run.METER.start(budget)
+        cut = left is not None and (budget is None or left < budget)  # finisce prima il tempo del job di quello della fonte
+        run.METER.start(left if cut else budget)
         events: list[dict] = []
         error = None
         try:
             events = list(source.events(client, now, horizon_days))
             fails.pop(sub, None)
         except BudgetExceeded as e:
-            error = f"saltata: {e}"
+            error = "tempo del job esaurito: saltata a metà" if cut else f"saltata: {e}"
         except httpx.HTTPError as e:
             error = logsafe.redact(str(e)) or type(e).__name__
             if sub and isinstance(e, CONNECT_FAILED):
@@ -295,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     now = datetime.now(timezone.utc)
     timeout = httpx.Timeout(30, connect=run.CONNECT_TIMEOUT)
     with httpx.Client(headers={"User-Agent": run.USER_AGENT}, timeout=timeout, follow_redirects=True) as client:
-        result = download(names, args.out, client, now, args.horizon_days, args.source_budget or None, network.subnet)
+        result = download(names, args.out, client, now, args.horizon_days, args.source_budget or None, network.subnet, DEADLINE)
         if args.state:
             try:
                 check_gone(args.out, args.state, names, client, now)
@@ -305,6 +318,9 @@ def main(argv: list[str] | None = None) -> int:
     ok = [n for n, r in result.items() if not r["error"]]
     log.info("Scaricate %d fonti su %d, %d eventi grezzi", len(ok), len(result), sum(r["events"] for r in result.values()))
     # Riuscire per metà non è un errore del job (le altre fonti restano valide); nessuna fonte riuscita sì.
+    if not ok:  # senza nessun file l'upload non pubblica: resta valido l'artifact di ieri, che uno tutto in errore coprirebbe
+        for f in args.out.glob("*.json"):
+            f.unlink()
     return 0 if ok else 1
 
 

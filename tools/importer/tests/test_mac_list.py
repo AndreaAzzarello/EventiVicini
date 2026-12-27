@@ -21,3 +21,15 @@ def test_la_lista_del_mac_porta_la_subnet_del_fornitore_bloccato():
     import scarica
     assert "93.56.55.0/24" in scarica.read_nets()
     assert all(not n.startswith("net:") for n in scarica.read_list())
+
+
+def test_le_subnet_seguono_l_ordine_delle_righe_net():
+    import sys
+    from types import SimpleNamespace
+    sys.path.insert(0, str(ROOT / "tools/importer"))
+    import scarica
+    from netcluster import Network
+    ips = {"a.it": "10.0.2.1", "b.it": "10.0.1.1", "c.it": "10.0.2.2"}
+    sources = {h[0]: SimpleNamespace(base=f"https://{h}", regional=False) for h in ips}
+    nets = ["10.0.1.0/24", "10.0.2.0/24"]
+    assert scarica.expand(["z"], nets, sources, Network(ips.get)) == ["z", "b", "a", "c"]

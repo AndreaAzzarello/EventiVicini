@@ -73,6 +73,7 @@ def test_main_esce_1_solo_se_nessuna_fonte_riesce(monkeypatch, tmp_path):
     assert scarica.main(["--list", str(lst), "--out", str(tmp_path / "o")]) == 0
     monkeypatch.setattr(run, "SOURCES", {"a": src(exc=httpx.ConnectTimeout("t")), "b": src(exc=httpx.ConnectTimeout("t"))})
     assert scarica.main(["--list", str(lst), "--out", str(tmp_path / "o2")]) == 1
+    assert not list((tmp_path / "o2").glob("*.json"))  # niente da caricare: l'import usa l'artifact di ieri
     run.httpfetch.DEFAULT_GATE = None
 
 
@@ -262,3 +263,30 @@ def test_un_successo_azzera_la_serie_e_un_errore_di_lettura_non_conta(monkeypatc
     monkeypatch.setattr(run, "SOURCES", letture)
     res = scarica.download(list(letture), tmp_path, client(), NOW, 60, subnet_of=lambda h: "10.0.0.0/24")
     assert all("non tentata" not in r["error"] for r in res.values())  # il sito risponde: la subnet non è giù
+
+
+def test_scadenza_a_meta_fonte_niente_nuove_richieste_e_un_file_per_ogni_fonte(monkeypatch, tmp_path):
+    import time
+
+    richieste = []
+
+    def lenta(clt, now, horizon):
+        for i in range(5):
+            clt.get(f"https://www.comune.example.it/{i}")
+            time.sleep(0.1)
+            yield {"id": str(i)}
+
+    def dopo(clt, now, horizon):
+        clt.get("https://www.comune.example.it/dopo")
+        yield {"id": "d"}
+
+    monkeypatch.setattr(run, "SOURCES", {"ok": src([{"id": "e"}]),
+                                         "lenta": SimpleNamespace(base="https://www.comune.example.it", regional=False, events=lenta),
+                                         "dopo": SimpleNamespace(base="https://www.comune.example.it", regional=False, events=dopo)})
+    c = httpx.Client(transport=httpx.MockTransport(lambda r: richieste.append(r.url.path) or httpx.Response(200)))
+    res = scarica.download(["ok", "lenta", "dopo"], tmp_path, c, NOW, 60, budget=180, deadline=0.05)
+    assert richieste == ["/0"]  # scaduta durante la fonte: la richiesta successiva non parte, né quelle delle fonti dopo
+    assert res["ok"] == {"events": 1, "error": None}
+    assert "a metà" in res["lenta"]["error"] and "non tentata" in res["dopo"]["error"]
+    docs = {n: json.loads((tmp_path / f"{n}.json").read_text(encoding="utf-8")) for n in res}
+    assert [docs[n]["ok"] for n in res] == [True, False, False] and docs["lenta"]["events"] == []
