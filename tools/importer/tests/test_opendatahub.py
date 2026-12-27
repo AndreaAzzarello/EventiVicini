@@ -127,6 +127,15 @@ def test_alias_tedesco_dal_registro():
     assert (ev["city"], ev["citySlug"], ev["cityAlt"]) == ("Nova Ponente", "nova-ponente", "Deutschnofen")
 
 
+def test_annullato_in_tutte_le_date_va_tra_gli_esclusi():
+    item = items()[1]
+    for d in item["EventDate"]:
+        d["Cancelled"] = "1"
+    assert convert(item)["_excluded"] == "annullato"
+    item["EventDate"].append({**item["EventDate"][0], "Cancelled": "0"})  # resta almeno una data
+    assert "_excluded" not in convert(item)
+
+
 @pytest.mark.parametrize("change", [
     lambda i: i["LicenseInfo"].update(ClosedData=True),
     lambda i: i["LicenseInfo"].update(License="CC-BY-NC-4.0"),
@@ -138,7 +147,6 @@ def test_alias_tedesco_dal_registro():
     lambda i: i.update(Active=False),
     lambda i: i.update(OdhActive=False),
     lambda i: i["LocationInfo"].pop("MunicipalityInfo"),
-    lambda i: [d.update(Cancelled="1") for d in i["EventDate"]],
 ])
 def test_scarta_cio_che_non_ha_licenza_aperta_o_non_e_pubblicabile(change):
     item = items()[1]

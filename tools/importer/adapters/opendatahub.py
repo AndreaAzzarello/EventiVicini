@@ -136,8 +136,7 @@ class OpenDataHubAdapter(RowSource):
         if not title or start is None or end is None or end < start:
             return None
         dates = item.get("EventDate") or []
-        if dates and all(str(d.get("Cancelled")) == "1" for d in dates if isinstance(d, dict)):
-            return None  # annullato
+        cancelled = bool(dates) and all(str(d.get("Cancelled")) == "1" for d in dates if isinstance(d, dict))
         url = f"{API}/{item['Id']}"
         if end < now or start > now + timedelta(days=horizon_days) or too_long(start, end, url):
             return None
@@ -166,6 +165,8 @@ class OpenDataHubAdapter(RowSource):
             "lng": float(lng) if has_geo else None,
             "imageUrl": next((i["ImageUrl"] for i in images if isinstance(i, dict) and str(i.get("ImageUrl", "")).startswith("https://")), ""),
             "ticketUrl": "",
+            # run.collect lo scarta e, se già nel database, lo nasconde subito (l'URL dell'API risponde ancora 200)
+            **({"_excluded": "annullato"} if cancelled else {}),
             "tags": ["kids"] if KIDS_RE.search(f"{title} {description}") else [],
             "source": "scraper",
             "sourceUrl": url,
