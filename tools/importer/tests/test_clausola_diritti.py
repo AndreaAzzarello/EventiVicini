@@ -60,6 +60,20 @@ def test_clausola_in_testo_sintetico(testo, atteso):
     "Le associazioni possono riutilizzare i contenuti solo per scopi non commerciali.",
     "Il materiale può essere utilizzato solo da enti senza fini di lucro.",
     "L'utilizzo dei contenuti è riservato alle associazioni senza scopo di lucro.",
+    "L'uso commerciale è vietato.",
+    "Il sito è destinato a uso personale e non commerciale.",
+    "È vietato qualsiasi uso commerciale.",
+    "È vietato l'uso commerciale dei contenuti.",
+    "Non è consentito l'uso commerciale dei contenuti.",
+    "Uso commerciale dei contenuti vietato.",
+    "È vietata la commercializzazione dei contenuti.",
+    "I contenuti sono utilizzabili solo per uso personale e non commerciale.",
+    "È vietata la riproduzione a scopo commerciale dei contenuti.",
+    "I contenuti possono essere utilizzati ad esclusione di fini commerciali.",
+    "Nessun contenuto può essere copiato a fini commerciali.",
+    "È vietato riprodurre i contenuti con finalità commerciali.",
+    "I contenuti non possono essere riutilizzati con finalità di lucro.",
+    "Il riutilizzo dei contenuti è ammesso per finalità non commerciali.",
 ])
 def test_riuso_solo_non_commerciale_e_una_restrizione(testo):
     assert restrictive_clause(f"<p>{testo}</p>")
@@ -75,6 +89,14 @@ def test_riuso_solo_non_commerciale_e_una_restrizione(testo):
     "Gli organismi non aventi fini di lucro possono ritirare il materiale.",
     "Il Comune consente il link al sito sia su siti pubblici che a fini di lucro.",
     "I dati sono riutilizzabili anche per fini commerciali con licenza CC-BY 4.0.",
+    "Uso commerciale consentito dei contenuti.",
+    "È consentito il riutilizzo dei contenuti, anche per fini commerciali.",
+    "Salvo dove non diversamente specificato, i contenuti sono riutilizzabili anche per fini commerciali.",
+    "I contenuti possono essere utilizzati per scopi commerciali e non commerciali.",
+    "I contenuti sono riutilizzabili per fini commerciali e non commerciali.",
+    "Il riutilizzo dei contenuti è consentito per qualsiasi fine, anche commerciale.",
+    "Non è vietato utilizzare i contenuti per fini commerciali.",
+    "Uso commerciale e non commerciale dei contenuti consentito.",
 ])
 def test_non_lucro_del_soggetto_o_uso_commerciale_ammesso_non_e_una_restrizione(testo):
     assert not restrictive_clause(f"<p>{testo}</p>")

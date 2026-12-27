@@ -77,10 +77,17 @@ BRAND_WORDS = re.compile(r"\blogo\b|\blogos\b|\bloghi\b|stemm[ai]\b|\bmarchi[o]?
 
 
 #: clausola non commerciale: vale solo se la stessa frase parla di riuso dei materiali (REUSE). Solo italiano
-_FINE, _LUCRO = r"(?:fin[ei]|scop[oi])", r"(?:di\s+lucro|commercial[ei])"
+_FINE, _LUCRO = r"(?:fin[ei]|scop[oi]|finalità)", r"(?:di\s+lucro|commercial[ei])"
+_USO = r"(?:uso|utilizzo|riutilizzo)(?:\s+commerciale|(?:\s+dei\s+contenuti)?\s+a\s+fini\s+commerciali)|commercializzazione"
+_NO = r"(?:vietat\w|non\s+(?:è\s+|sono\s+)?(?:consentit|ammess|permess|autorizzat)\w)"
 NON_COMMERCIAL = re.compile(rf"(?:senza|non per|non a)\s+(?:alcun[oa]?\s+)?{_FINE}\s+{_LUCRO}|{_FINE}\s+non\s+(?:commercial[ei]|lucrativ[io])|"
-                            rf"(?:uso|utilizzo|riutilizzo)\s+non\s+commerciale|\b(?:non|nulla|vietat\w)\b[^.]{{0,160}}?\b(?:per|a)\s+{_FINE}\s+{_LUCRO}", re.I)
-REUSE = re.compile(r"utilizz|scaric|riprodott|riproduzion|copiat|modificat|rivendut|riuso|riutilizz|distribuit|materiale|contenuti", re.I)
+                            rf"(?:uso|utilizzo|riutilizzo)\s+(?:(?:strettamente\s+)?personale\s+e\s+)?non\s+commerciale|"
+                            rf"{_NO}\s+(?:l['’]\s*|la\s+|il\s+|ogni\s+|qualsiasi\s+|qualunque\s+)?(?:{_USO})|(?:{_USO})[^.,;]{{0,40}}?\b{_NO}|"
+                            rf"(?:ad\s+esclusione\s+d\w+|esclus[oi])\s+(?:i\s+)?{_FINE}\s+{_LUCRO}|"
+                            rf"\b(?:non|nulla|nessun\w*|vietat\w)\b[^.]{{0,160}}?\b(?:per|a|con)\s+{_FINE}\s+{_LUCRO}", re.I)
+REUSE = re.compile(r"\buso\b|utilizz|scaric|riprodott|riprodur|riproduzion|copiat|modificat|rivendut|riuso|riutilizz|distribuit|materiale|contenut|commercializz", re.I)
+#: formule che negano il divieto: si tolgono prima del confronto
+NOT_A_BAN = re.compile(r"\bnon\s+(?:è|sono)\s+vietat\w|\b(?:dove\s+)?non\s+(?:diversamente|altrimenti)\s+(?:specificat|indicat)\w", re.I)
 #: «le associazioni senza fini di lucro possono…»: il non lucro dice chi è il soggetto, non come si usa
 SUBJECT = re.compile(rf"\b(?:associazion[ei]|ent[ei]|organizzazion[ei]|organism[oi]|societ[àa]|soggett[oi]|fondazion[ei]|cooperativ[ae]|comitat[oi]|istituzion[ei]|onlus)\b"
                      rf"(?:\s+(?!(?:può|possono|potr\w+|usa\w*|utilizz\w+|senza|non|che)\b)[\w'’]+){{0,3}}?,?\s+"
@@ -91,7 +98,8 @@ ONLY = re.compile(r"\b(?:solo|soltanto|soli|sole|esclusiv\w+|unicamente|riservat
 
 
 def non_commercial(sentence: str) -> bool:
-    s = sentence if ONLY.search(sentence) else SUBJECT.sub(" ", sentence)
+    s = NOT_A_BAN.sub(" ", sentence)
+    s = s if ONLY.search(s) else SUBJECT.sub(" ", s)
     return bool(NON_COMMERCIAL.search(s) and REUSE.search(s))
 
 
