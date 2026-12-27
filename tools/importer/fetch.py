@@ -92,7 +92,7 @@ class Fetcher:
         for attempt in range(self.retries + 1):  # un errore momentaneo non deve spegnere la fonte per tutto l'import
             try:
                 self._wait(urlsplit(origin).netloc)
-                res = self._send(origin + "/robots.txt")
+                res = self._send(origin + "/robots.txt", follow_redirects=True)  # anche se il client non segue i rimandi
             except CONNECT_FAILED as e:
                 why = type(e).__name__
                 break
