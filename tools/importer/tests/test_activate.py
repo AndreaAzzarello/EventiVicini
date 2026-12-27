@@ -2,12 +2,15 @@
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 from datetime import date  # noqa: E402
 
+import activate  # noqa: E402
+from netcluster import NetGate, Network  # noqa: E402
 from activate import check, declassa, judge, note_with_reason, riprendi, select, sospendi, summary_md  # noqa: E402
 from registry import COLUMNS  # noqa: E402
 
@@ -15,6 +18,11 @@ NOW = 1_800_000_000_000
 BOX = "10.4,45.0,11.4,44.1"
 OK_ROW = {"regione": "Lombardia", "comune": "Lecco", "cms": "plone", "robots_ok": "si", "licenza": "CC-BY-4.0",
           "url_eventi": "", "note": "licenza[attivare]: https://x.it/note-legali — «CC-BY 4.0»", "stato": "candidato"}
+
+
+@pytest.fixture(autouse=True)
+def _gate_ripristinato(monkeypatch):
+    monkeypatch.setattr(activate.httpfetch, "DEFAULT_GATE", None)  # main() lo imposta: non deve restare ai test dopo
 
 
 def row(**kw):
@@ -290,3 +298,33 @@ def test_check_vale_anche_dopo_un_primo_passaggio_con_il_motivo_nelle_note():
     r = row(note="attivazione: dry-run: nessun evento futuro valido | licenza[attivare]: https://x.it/note — «CC-BY 4.0»")
     assert check(r) is None
     assert "restrittiva" in check(r | {"note": "attivazione: dry-run: x | licenza[attivare] conflitto: y"})
+
+
+def test_istat_valuta_solo_le_righe_indicate(monkeypatch):
+    rows = [row(comune=c, codice_istat=i, stato="da_verificare", cms="") for c, i in (("alfa", "001"), ("beta", "002"))]
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "Geocoder", lambda *a, **k: SimpleNamespace(save=lambda: None))
+    assert activate.main(["--istat", "002", "--dry-run"]) == 0
+    assert activate.httpfetch.DEFAULT_GATE.ip_interval == 1.0  # limite per IP attivo
+    with pytest.raises(SystemExit):
+        activate.main(["--istat", "999"])
+
+
+def test_ricontrollo_dal_runner_salta_le_subnet_del_mac():
+    rows = [row(comune="a", sito="https://a.it"), row(comune="b", sito="https://b.it"), row(comune="c", sito="")]
+    net = Network({"a.it": "10.0.1.1", "b.it": "10.0.9.1"}.get)
+    assert [r["comune"] for r in activate.fuori_dalle_subnet(rows, ["10.0.1.0/24"], net)] == ["b", "c"]
+    wf = (Path(__file__).parents[3] / ".github" / "workflows" / "recheck-sources.yml").read_text(encoding="utf-8")
+    assert "--salta-subnet-mac" in wf
+
+
+def test_i_comuni_dello_stesso_hosting_non_vanno_in_fila(monkeypatch):
+    ips = {"a1.it": "10.0.1.1", "a2.it": "10.0.1.1", "b.it": "10.0.2.1"}
+    rows = [row(comune=h[:-3], codice_istat=h, stato="da_verificare", sito=f"https://{h}") for h in ips]
+    visti = []
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "NetGate", lambda: NetGate(Network(ips.get)))
+    monkeypatch.setattr(activate, "fetch_events", lambda r, c, now: (visti.append(r["comune"]) or [], "dry-run: x"))
+    monkeypatch.setattr(activate, "Geocoder", lambda *a, **k: SimpleNamespace(save=lambda: None))
+    assert activate.main(["--tutte", "--dry-run", "--workers", "1"]) == 0
+    assert visti == ["a1", "b", "a2"]

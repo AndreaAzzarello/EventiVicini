@@ -12,6 +12,7 @@ Tutte le altre restano "da_verificare" con il motivo in `note` ("attivazione: �
 da_verificare), --sospendi (→ sospeso) e --riprendi (sospeso → da_verificare).
 
 Uso:  python activate.py --regione lombardia [--dry-run] [--workers 8]
+      python activate.py --istat 001001 --istat 001002          # solo queste righe (codice ISTAT)
       python activate.py --tutte --only-reason "nessun evento futuro valido"   # ricontrollo settimanale
       python activate.py --declassa nome[,nome] [--dry-run]   # fonti attive senza eventi da 4 settimane (riepilogo dell'import)
       python activate.py --sospendi nome[,nome] --motivo "..." [--dry-run]   # licenza o richiesta del titolare
@@ -30,15 +31,19 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
+import fetch as httpfetch
 import logsafe
 from adapters import CMS_ADAPTERS, load_sources
 from fetch import Blocked, RobotsUnknown
 from geo import PROVINCES, in_viewbox, slugify
 from geocode import Geocoder
-from registry import USER_AGENT, read_rows, write_rows
+from netcluster import NetGate, Network, interleave
+from registry import USER_AGENT, base_url, read_rows, write_rows
+from scarica import read_nets
 
 log = logging.getLogger("importer")
 TODO = {"da_verificare", "candidato"}
@@ -104,6 +109,14 @@ def select(rows: list[dict], regions: set[str] | None, only_reason: str = "") ->
     prefix = f"attivazione: dry-run: {only_reason}" if only_reason else ""
     return [r for r in rows if (regions is None or slugify(r["regione"]) in regions) and r["stato"] in TODO
             and (not only_reason or (r["stato"] == "da_verificare" and r["note"].startswith(prefix)))]
+
+
+def fuori_dalle_subnet(rows: list[dict], nets: list[str], network: Network) -> list[dict]:
+    """Senza le righe il cui sito sta in una subnet `net:` del Mac: il runner non le raggiunge, e un ricontrollo da lì
+    cambierebbe il motivo in «non raggiungibile» togliendole per sempre dai giri successivi (#145). Solo DNS."""
+    host = lambda r: urlsplit(base_url(r["sito"])).netloc  # noqa: E731
+    network.prefetch(host(r) for r in rows if r["sito"])
+    return [r for r in rows if not r["sito"] or network.subnet(host(r)) not in nets]
 
 
 def summary_md(todo: list[dict], reasons: dict[str, str | None]) -> str:
@@ -196,6 +209,9 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--regione", action="append", help="regione (ripetibile), per esempio lombardia")
     p.add_argument("--tutte", action="store_true", help="tutte le regioni")
+    p.add_argument("--istat", action="append", help="solo queste righe, per codice ISTAT (ripetibile)")
+    p.add_argument("--salta-subnet-mac", action="store_true",
+                   help="salta i siti nelle subnet `net:` di sources/mac-mini.txt (per il ricontrollo dal runner GitHub)")
     p.add_argument("--only-reason", default="",
                    help='solo le righe respinte con questo motivo di dry-run, per esempio "nessun evento futuro valido"')
     p.add_argument("--declassa", default="",
@@ -212,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.motivo and not args.sospendi:
         p.error("--motivo vale solo con --sospendi")
     if per_nome := [v for v in (args.declassa, args.sospendi, args.riprendi) if v]:
-        if args.regione or args.tutte or args.only_reason or len(per_nome) > 1:
+        if args.regione or args.tutte or args.only_reason or args.istat or len(per_nome) > 1:
             p.error("--declassa, --sospendi e --riprendi non si combinano tra loro né con --regione, --tutte e --only-reason")
         rows = read_rows()
         names = [n.strip() for n in per_nome[0].split(",") if n.strip()]
@@ -230,11 +246,19 @@ def main(argv: list[str] | None = None) -> int:
             print("Ora rigenera la tabella licenze: python build_source_licenses.py")
         return 0
 
-    if not args.regione and not args.tutte:
-        p.error("indica --regione <nome> (ripetibile) oppure --tutte")
-    regions = None if args.tutte else {slugify(r) for r in args.regione}
+    if not args.regione and not args.tutte and not args.istat:
+        p.error("indica --regione <nome> (ripetibile), --tutte oppure --istat")
+    regions = None if args.tutte or not args.regione else {slugify(r) for r in args.regione}
     rows = read_rows()
     todo = select(rows, regions, args.only_reason)
+    if args.istat:
+        if missing := set(args.istat) - {r["codice_istat"] for r in todo}:
+            p.error(f"codici ISTAT non valutabili (sconosciuti o non {' o '.join(sorted(TODO))} nella selezione): {', '.join(sorted(missing))}")
+        todo = [r for r in todo if r["codice_istat"] in args.istat]
+    if args.salta_subnet_mac and (nets := read_nets()):
+        prima = len(todo)
+        todo = fuori_dalle_subnet(todo, nets, Network())
+        print(f"{prima - len(todo)} comuni saltati: sito in una subnet del Mac ({', '.join(nets)})", flush=True)
     reasons: dict[str, str | None] = {}
     now = datetime.now(timezone.utc)
     now_ms = int(now.timestamp() * 1000)
@@ -245,6 +269,10 @@ def main(argv: list[str] | None = None) -> int:
             candidates.append(r)
     print(f"{len(todo)} comuni da valutare, {len(candidates)} passano le condizioni a–c: dry-run in corso", flush=True)
 
+    gate = httpfetch.DEFAULT_GATE = NetGate()  # lo usano i Fetcher degli adapter: 1 richiesta/s anche per IP
+    host = lambda r: urlsplit(base_url(r["sito"])).netloc  # noqa: E731
+    gate.net.prefetch(host(r) for r in candidates)
+    candidates = interleave(candidates, lambda r: gate.net.subnet(host(r)))  # i worker non aspettano tutti lo stesso IP
     with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=30, follow_redirects=True) as client:
         with ThreadPoolExecutor(args.workers) as pool:
             done = []

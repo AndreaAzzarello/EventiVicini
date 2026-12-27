@@ -5,7 +5,7 @@ Uso:  python detect_cms.py                        # righe non ancora analizzate
       python detect_cms.py --force                # rianalizza anche le righe già fatte
       python detect_cms.py --report               # solo il riepilogo, senza visitare nulla
 Rispetta robots.txt prima di ogni richiesta, al massimo 1 richiesta al secondo per sito, User-Agent
-identificativo. Non tocca mai le righe con stato attivo, manuale o sospeso. Non attiva nessuna fonte:
+identificativo (e 1 al secondo per IP, anche con siti diversi). Non tocca mai le righe con stato attivo, manuale o sospeso. Non attiva nessuna fonte:
 al massimo propone "candidato"; "attivo" lo imposti tu nel CSV.
 """
 
@@ -24,6 +24,7 @@ import httpx
 
 from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown
 from geo import slugify
+from netcluster import NetGate
 from registry import PROTECTED, USER_AGENT, apply_alt_site, base_url, read_alt_sites, read_rows, write_rows
 
 OPEN_LICENSE = re.compile(r"^(CC0|CC-BY(-SA)?(-\d\.\d)?|IODL(-\d\.\d)?)$")
@@ -263,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         todo = todo[:args.limit]
     if not args.report and todo:
         with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=20, follow_redirects=True) as client:
-            fetcher = Fetcher(client, cache_dir=CACHE_DIR)
+            fetcher = Fetcher(client, cache_dir=CACHE_DIR, gate=NetGate())  # siti diversi sullo stesso IP: 1 richiesta/s in tutto
 
             def run(batch: list[dict]) -> None:
                 with ThreadPoolExecutor(args.workers) as pool:

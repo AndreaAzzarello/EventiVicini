@@ -35,3 +35,15 @@ def test_il_mac_ricorda_il_download_precedente_in_casa_sua_senza_segreti():
     scarica = WF.split("\n  scarica:\n")[1]
     assert '--state "$HOME/.cache/scarica-fonti"' in scarica
     assert "actions: read" not in scarica
+
+
+def test_l_artifact_parte_anche_se_scarica_scade():
+    """#145: la scadenza nel codice sta sotto il timeout dello step, che sta sotto quello del job; l'upload gira comunque."""
+    import sys
+    sys.path.insert(0, str(ROOT / "tools/importer"))
+    import scarica
+    job = WF.split("\n  scarica:\n")[1]
+    job_min = int(re.search(r"^    timeout-minutes: (\d+)", job, re.M)[1])
+    step_min = int(re.search(r"- name: Scarica\n        id: scarica\n        timeout-minutes: (\d+)", job)[1])
+    assert scarica.DEADLINE / 60 < step_min < job_min
+    assert "upload-artifact@v6\n        if: ${{ !cancelled() && steps.scarica.outcome != 'skipped' }}" in job  # mai la cartella di un giro prima
