@@ -5,7 +5,9 @@
      CC0 o CC-BY (mai NC, ND, SA, "esclusiva proprietà" o "tutti i diritti riservati");
   c) robots.txt permette i percorsi usati (robots_ok e controllo di licenses.py);
   d) il dry-run del comune produce almeno 1 evento futuro valido: titolo, date e coordinate dentro la provincia
-     (se la fonte non dà le coordinate vale il centro del comune, geocodificato una volta e tenuto in cache).
+     (se la fonte non dà le coordinate vale il centro del comune, geocodificato una volta e tenuto in cache);
+  e) la pagina legale citata nelle note, riletta ora (solo per chi ha passato a–d), ha ancora la licenza aperta e
+     nessuna clausola restrittiva o non commerciale. Se non si può verificare, o è la home, la riga non si attiva.
 
 Tutte le altre restano "da_verificare" con il motivo in `note` ("attivazione: …"). Le righe "manuale", "escluso",
 "sospeso" e quelle già "attivo" non si toccano; fanno eccezione solo i comandi per nome: --declassa (attivo →
@@ -38,9 +40,10 @@ import httpx
 import fetch as httpfetch
 import logsafe
 from adapters import CMS_ADAPTERS, load_sources
-from fetch import Blocked, RobotsUnknown
+from fetch import CACHE_DIR, Blocked, Fetcher, RobotsUnknown
 from geo import PROVINCES, in_viewbox, slugify
 from geocode import Geocoder
+from licenses import check_clause, note_url
 from netcluster import NetGate, Network, interleave
 from registry import USER_AGENT, base_url, read_rows, write_rows
 from scarica import read_nets
@@ -52,6 +55,8 @@ HERE = Path(__file__).parent
 NOTE_TAG = re.compile(r"^licenza\[([a-z]+)\]( conflitto)?")
 REASON = re.compile(r"^attivazione: [^|]*(\| ?|$)")
 OPEN_CONTENT = re.compile(r"CC0|CC-BY(-\d\.\d)?")  # fullmatch: niente -SA, -NC, -ND, IODL
+HOME_PATH = re.compile(r"/?((it|it-it|de|fr)/?)?((home(page)?|index)(\.\w+)?/?)?", re.I)
+UNVERIFIED = "note legali non verificabili"  # il ricontrollo (--only-reason) riprende sempre queste righe
 
 
 def check(row: dict) -> str | None:
@@ -88,6 +93,34 @@ def judge(events: list[dict], viewbox: str | None, now_ms: int, center: tuple[fl
     return "dry-run: coordinate fuori provincia o non trovate"
 
 
+def legal_reason(a: dict) -> str | None:
+    """Condizione e, dall'esito di licenses.check_clause: il motivo del rifiuto, o None. La home non è una pagina legale."""
+    page = a["pagina"].replace("|", "%7C")  # «|» chiude il motivo nella nota
+    p = urlsplit(page)
+    if a["url"] and not p.query and HOME_PATH.fullmatch(p.path):
+        return f"{UNVERIFIED} (la pagina è la home: {page})"
+    if a["esito"] == "presente":
+        return f"clausola non commerciale nelle note legali ({page})"
+    if a["esito"] != "assente":  # prima di «restrittiva»: una pagina di errore con «diritti riservati» si riprova
+        return f"{UNVERIFIED} ({a['motivo']}: {page})"
+    if a["restrittiva"]:
+        return f"clausola restrittiva nelle note legali ({page})"
+    if not OPEN_CONTENT.fullmatch(a["licenza"]):  # check_clause accetta anche SA e IODL: qui no
+        return f"{UNVERIFIED} (ora dichiara {a['licenza']}: {page})"
+    return None
+
+
+def check_legal(rows: list[dict], gate: NetGate, workers: int) -> dict[str, dict]:
+    """Rilegge le pagine legali (mai dallo stato di --clausole, che può essere vecchio): codice ISTAT → esito."""
+    host = lambda r: urlsplit(note_url(r)).netloc  # noqa: E731
+    gate.net.prefetch(host(r) for r in rows if note_url(r))
+    rows = interleave(rows, lambda r: gate.net.subnet(host(r)))
+    # client senza rimandi automatici: check_clause li segue a mano, con robots.txt e stesso host a ogni passo
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=20) as client, ThreadPoolExecutor(workers) as pool:
+        fetcher = Fetcher(client, cache_dir=CACHE_DIR, gate=gate)
+        return dict(zip((r["codice_istat"] for r in rows), pool.map(lambda r: check_clause(fetcher, r), rows)))
+
+
 def fetch_events(row: dict, client: httpx.Client, now: datetime) -> tuple[list[dict], str | None]:
     """Solo rete (1 richiesta/s per host): può girare in parallelo."""
     source = load_sources([row | {"stato": "attivo"}])[slugify(row["comune"])]
@@ -105,10 +138,11 @@ def select(rows: list[dict], regions: set[str] | None, only_reason: str = "") ->
     """Solo da_verificare e candidato delle regioni indicate (None = tutte): manuale, escluso, attivo e sospeso non si
     toccano mai.
 
-    only_reason: solo le righe respinte l'ultima volta con questo motivo di dry-run (ricontrollo periodico)."""
-    prefix = f"attivazione: dry-run: {only_reason}" if only_reason else ""
+    only_reason: solo le righe respinte l'ultima volta con questo motivo di dry-run (ricontrollo periodico), più quelle
+    con le note legali non verificabili."""
+    prefixes = (f"attivazione: dry-run: {only_reason}", f"attivazione: {UNVERIFIED}")
     return [r for r in rows if (regions is None or slugify(r["regione"]) in regions) and r["stato"] in TODO
-            and (not only_reason or (r["stato"] == "da_verificare" and r["note"].startswith(prefix)))]
+            and (not only_reason or (r["stato"] == "da_verificare" and r["note"].startswith(prefixes)))]
 
 
 def fuori_dalle_subnet(rows: list[dict], nets: list[str], network: Network) -> list[dict]:
@@ -296,9 +330,17 @@ def main(argv: list[str] | None = None) -> int:
                         center = geocoder.lookup(f"{r['comune']}, {PROVINCES.get(r['provincia'], (r['provincia'],))[0]}", box)
                     reason = judge(events, box, now_ms, center)
                 reasons[r["codice_istat"]] = reason
-                print(f"{r['comune']:<28} {len(events):>3} eventi  {'ATTIVO' if reason is None else reason}", flush=True)
         finally:
             geocoder.save()
+
+    legal = check_legal([r for r in candidates if reasons[r["codice_istat"]] is None], gate, args.workers)
+    for r, (events, _) in zip(candidates, fetched):
+        if a := legal.get(r["codice_istat"]):
+            reasons[r["codice_istat"]] = legal_reason(a)
+        reason = reasons[r["codice_istat"]]
+        print(f"{r['comune']:<28} {len(events):>3} eventi  {'ATTIVO' if reason is None else reason}", flush=True)
+        if a and a["frase"]:
+            print(f"    «{a['frase']}»", flush=True)
 
     for r in todo:
         reason = reasons[r["codice_istat"]]

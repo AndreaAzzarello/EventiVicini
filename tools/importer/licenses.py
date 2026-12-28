@@ -271,7 +271,7 @@ def check_clause(f: Fetcher, r: dict) -> dict:
     "Assente" solo se la pagina contiene ancora la licenza aperta: una pagina anti-bot o la home non dicono nulla."""
     url = note_url(r)
     res = {"id": source_key(r), "url": url, "esito": "non verificabile", "pagina": url, "frase": "", "motivo": "",
-           "dubbie": [], "riprova": False}
+           "dubbie": [], "riprova": False, "restrittiva": False, "licenza": ""}
     if not url:
         return res | {"motivo": "nessun URL nelle note"}
     try:
@@ -289,11 +289,13 @@ def check_clause(f: Fetcher, r: dict) -> dict:
             return res | {"motivo": f"HTTP {page.status_code}", "riprova": page.status_code in RETRY_STATUS}
         ss = sentences(page.text)
         res["pagina"] = final
+        res["restrittiva"] = restrictive_clause(page.text)  # anche "diritti riservati": serve ad activate.py
         res["dubbie"] = [cut(s, *m.span()) for s in ss if (m := MONEY.search(s)) and REUSE.search(s) and not non_commercial(s)][:5]
         if s := next((s for s in ss if non_commercial(s)), ""):
             m = NON_COMMERCIAL.search(s)
             return res | {"esito": "presente", "frase": cut(s, *(m.span() if m else (0, 0)))}
-        if is_open(license_of(best_sentence(page.text))):
+        res["licenza"] = license_of(best_sentence(page.text))
+        if is_open(res["licenza"]):
             return res | {"esito": "assente"}
         return res | {"motivo": "nella pagina non c'è la licenza aperta"}
     except Blocked:
