@@ -16,6 +16,7 @@ da_verificare), --sospendi (→ sospeso) e --riprendi (sospeso → da_verificare
 Uso:  python activate.py --regione lombardia [--dry-run] [--workers 8]
       python activate.py --istat 001001 --istat 001002          # solo queste righe (codice ISTAT)
       python activate.py --tutte --only-reason "nessun evento futuro valido"   # ricontrollo settimanale
+      python activate.py --tutte --dal-mac                    # ricontrollo dal Mac mini (IP di casa), un blocco a settimana
       python activate.py --declassa nome[,nome] [--dry-run]   # fonti attive senza eventi da 4 settimane (riepilogo dell'import)
       python activate.py --sospendi nome[,nome] --motivo "..." [--dry-run]   # licenza o richiesta del titolare
       python activate.py --riprendi nome[,nome] [--dry-run]   # annulla una sospensione
@@ -46,7 +47,7 @@ from geocode import Geocoder
 from licenses import check_clause, note_url
 from netcluster import NetGate, Network, interleave
 from registry import USER_AGENT, base_url, read_rows, write_rows
-from scarica import read_nets
+from scarica import LIST_FILE, MAC_MAX_MIN, MAC_SECONDS, add_names, read_nets, resolved_list
 
 log = logging.getLogger("importer")
 TODO = {"da_verificare", "candidato"}
@@ -57,6 +58,11 @@ REASON = re.compile(r"^attivazione: [^|]*(\| ?|$)")
 OPEN_CONTENT = re.compile(r"CC0|CC-BY(-\d\.\d)?")  # fullmatch: niente -SA, -NC, -ND, IODL
 HOME_PATH = re.compile(r"/?((it|it-it|de|fr)/?)?((home(page)?|index)(\.\w+)?/?)?", re.I)
 UNVERIFIED = "note legali non verificabili"  # il ricontrollo (--only-reason) riprende sempre queste righe
+MAC_MARK = " (dal Mac)"  # in coda al motivo di chi è stato respinto dal Mac: lo riprende solo il Mac (#206)
+MAC_BLOCKS = 4  # il ricontrollo dal Mac valuta un blocco a settimana
+# Il sito rifiuta le richieste o robots.txt lo vieta: si lascia stare. Il vecchio testo ambiguo «non raggiungibile o vietata
+# da robots.txt» non rientra: si ricontrolla e il Fetcher, che rispetta robots.txt, scrive il motivo preciso.
+REFUSED = re.compile(r"HTTP (401|403|451)\b|'4\d\d [^']*denied|robots\.txt vieta|\(vietata da robots", re.I)
 
 
 def check(row: dict) -> str | None:
@@ -153,6 +159,47 @@ def fuori_dalle_subnet(rows: list[dict], nets: list[str], network: Network) -> l
     return [r for r in rows if not r["sito"] or network.subnet(host(r)) not in nets]
 
 
+def motivo(row: dict) -> str:
+    """Il motivo dell'ultimo rifiuto scritto in testa alla nota, o ""."""
+    m = REASON.match(row["note"])
+    return m[0].removeprefix("attivazione: ").rstrip(" |") if m else ""
+
+
+def select_mac(rows: list[dict], nets: list[str], network: Network, week: int) -> list[dict]:
+    """Righe da_verificare del blocco `week` che dal Mac hanno senso: fonte non raggiungibile, sito in una subnet `net:` (il
+    runner non le riprende) oppure già respinte dal Mac, qualunque sia poi diventato il motivo. Mai chi rifiuta le richieste."""
+    todo = [r for r in rows if r["stato"] == "da_verificare" and check(r) is None and not REFUSED.search(motivo(r))
+            and motivo(r).startswith(("dry-run:", UNVERIFIED))
+            and int(r["codice_istat"]) % MAC_BLOCKS == week % MAC_BLOCKS]
+    host = lambda r: urlsplit(base_url(r["sito"])).netloc  # noqa: E731
+    sure = lambda r: motivo(r).startswith("dry-run: fonte non raggiungibile") or motivo(r).endswith(MAC_MARK)  # noqa: E731
+    if nets:
+        network.prefetch(host(r) for r in todo if not sure(r))
+    return [r for r in todo if sure(r) or (nets and network.subnet(host(r)) in nets)]
+
+
+def mac_fit(rows: list[dict], new: list[dict], nets: list[str], network: Network) -> tuple[dict[str, str], list[str]]:
+    """Quali righe `new` (ora attivabili) non stanno nel giro del Mac: (codice ISTAT → perché no, nomi da aggiungere a mac-mini.txt
+    per quelle che ci stanno). Le meno costose per prime, finché il giro stimato non supera MAC_MAX_MIN. Un nome uguale a una fonte già
+    attiva la sovrascriverebbe in load_sources: non si attiva."""
+    cms = {slugify(r["comune"]): r["cms"] for r in rows if r["stato"] == "attivo"}
+    cost = lambda c: MAC_SECONDS.get(c, max(MAC_SECONDS.values()))  # noqa: E731
+    total = sum(cost(cms[n]) for n in resolved_list(sources=load_sources(rows), network=network) if n in cms)
+    out, names = {}, []
+    for r in sorted(new, key=lambda r: (cost(r["cms"]), r["comune"])):
+        name = slugify(r["comune"])
+        if name in cms:
+            out[r["codice_istat"]] = "non attivata: c'è già una fonte attiva con lo stesso nome"
+        elif total + cost(r["cms"]) > MAC_MAX_MIN * 60:
+            out[r["codice_istat"]] = f"in attesa: il giro del Mac supererebbe {MAC_MAX_MIN} minuti"
+        else:
+            total += cost(r["cms"])
+            cms[name] = r["cms"]
+            if not (nets and network.subnet(urlsplit(base_url(r["sito"])).netloc) in nets):
+                names.append(name)
+    return out, names
+
+
 def summary_md(todo: list[dict], reasons: dict[str, str | None]) -> str:
     """Riepilogo per GITHUB_STEP_SUMMARY: per regione, comuni rivalutati, attivati (nomi) e ancora respinti."""
     lines = ["## Ricontrollo fonti", "", "| regione | rivalutati | attivati | ancora respinti |", "|---|---|---|---|"]
@@ -246,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--istat", action="append", help="solo queste righe, per codice ISTAT (ripetibile)")
     p.add_argument("--salta-subnet-mac", action="store_true",
                    help="salta i siti nelle subnet `net:` di sources/mac-mini.txt (per il ricontrollo dal runner GitHub)")
+    p.add_argument("--dal-mac", action="store_true",
+                   help="ricontrollo dal Mac mini: le non raggiungibili dal runner, un blocco a settimana, con il tetto sul giro")
     p.add_argument("--only-reason", default="",
                    help='solo le righe respinte con questo motivo di dry-run, per esempio "nessun evento futuro valido"')
     p.add_argument("--declassa", default="",
@@ -282,6 +331,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.regione and not args.tutte and not args.istat:
         p.error("indica --regione <nome> (ripetibile), --tutte oppure --istat")
+    if args.dal_mac and (args.only_reason or args.salta_subnet_mac or args.istat):
+        p.error("--dal-mac sceglie da solo le righe: non si combina con --only-reason, --salta-subnet-mac e --istat")
     regions = None if args.tutte or not args.regione else {slugify(r) for r in args.regione}
     rows = read_rows()
     todo = select(rows, regions, args.only_reason)
@@ -289,7 +340,13 @@ def main(argv: list[str] | None = None) -> int:
         if missing := set(args.istat) - {r["codice_istat"] for r in todo}:
             p.error(f"codici ISTAT non valutabili (sconosciuti o non {' o '.join(sorted(TODO))} nella selezione): {', '.join(sorted(missing))}")
         todo = [r for r in todo if r["codice_istat"] in args.istat]
-    if args.salta_subnet_mac and (nets := read_nets()):
+    nets = read_nets()
+    gate = httpfetch.DEFAULT_GATE = NetGate()  # lo usano i Fetcher degli adapter: 1 richiesta/s anche per IP
+    if args.dal_mac:
+        todo = select_mac(todo, nets, gate.net, date.today().toordinal() // 7)
+    if args.salta_subnet_mac:
+        todo = [r for r in todo if not motivo(r).endswith(MAC_MARK)]
+    if args.salta_subnet_mac and nets:
         prima = len(todo)
         todo = fuori_dalle_subnet(todo, nets, Network())
         print(f"{prima - len(todo)} comuni saltati: sito in una subnet del Mac ({', '.join(nets)})", flush=True)
@@ -303,7 +360,6 @@ def main(argv: list[str] | None = None) -> int:
             candidates.append(r)
     print(f"{len(todo)} comuni da valutare, {len(candidates)} passano le condizioni a–c: dry-run in corso", flush=True)
 
-    gate = httpfetch.DEFAULT_GATE = NetGate()  # lo usano i Fetcher degli adapter: 1 richiesta/s anche per IP
     host = lambda r: urlsplit(base_url(r["sito"])).netloc  # noqa: E731
     gate.net.prefetch(host(r) for r in candidates)
     candidates = interleave(candidates, lambda r: gate.net.subnet(host(r)))  # i worker non aspettano tutti lo stesso IP
@@ -342,17 +398,32 @@ def main(argv: list[str] | None = None) -> int:
         if a and a["frase"]:
             print(f"    «{a['frase']}»", flush=True)
 
+    held: dict[str, str] = {}  # attivabili ma lasciate come sono
+    names: list[str] = []
+    if args.dal_mac:
+        ok = [r for r in todo if reasons[r["codice_istat"]] is None]
+        held, names = mac_fit(rows, ok, nets, gate.net)
+        reasons |= held
     for r in todo:
         reason = reasons[r["codice_istat"]]
-        if not args.dry_run:
+        if args.dal_mac and reason and reason.startswith(("dry-run:", UNVERIFIED)):
+            reason += MAC_MARK
+        if not args.dry_run and r["codice_istat"] not in held:
             r["stato"] = "attivo" if reason is None else "da_verificare"
             r["note"] = note_with_reason(r, reason)
     if not args.dry_run:
         write_rows(rows)
+        if names:
+            add_names(names, LIST_FILE)
+    extra = ""
+    if held:
+        chi = ", ".join(sorted(f"{r['comune']} ({held[r['codice_istat']]})" for r in todo if r["codice_istat"] in held))
+        extra = f"\n\nAttivabili ma non attivate: {len(held)}. {chi}."
+        print(f"::warning title=Ricontrollo dal Mac::{len(held)} fonti attivabili non attivate: {chi}", flush=True)
     by_reason = Counter(re.sub(r"\(.*", "", v).strip() for v in reasons.values() if v)
     if path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(path, "a", encoding="utf-8") as f:
-            f.write(summary_md(todo, reasons) + "\n")
+            f.write(summary_md(todo, reasons) + extra + "\n")
     print(f"\nAttivi: {sum(1 for v in reasons.values() if v is None)} su {len(todo)}")
     for reason, n in by_reason.most_common():
         print(f"  {n:>4}  {reason}")

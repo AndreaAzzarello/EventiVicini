@@ -6,6 +6,11 @@ name: Ricontrollo fonti
 # NON spinge su main (#49): committa sul ramo fisso bot/ricontrollo-fonti, apre (o aggiorna) una pull request,
 # aspetta che i check web, rules e importer di ci.yml siano verdi e solo allora abilita l'auto-merge in squash.
 #
+# Il mercoledì (o con l'input `mac`) lo stesso flusso riprende le fonti che il runner GitHub non raggiunge (#206): il job `mac`
+# esegue `activate.py --dal-mac` sul Mac mini e consegna sources/ come artifact; `recheck` la usa al posto del ricontrollo.
+# Ramo proprio (bot/ricontrollo-mac), così i due giri non si chiudono né sovrascrivono le PR.
+# Sul Mac (runner self-hosted) non arriva nessun segreto, e nessun trigger da pull request: solo schedule e avvio manuale da main.
+#
 # Due job, perché il confine di sicurezza tra codice di terzi e PAT è il runner, non lo step:
 # - recheck: pip, activate.py, pytest, tabella. Codice di terzi e HTML dei siti comunali. Mai il PAT (tranne la
 #   Verifica iniziale, che gira prima di qualunque codice di terzi). Consegna il commit come bundle git (artifact).
@@ -21,10 +26,16 @@ on:
   schedule:
     # Domenica alle 22:00 UTC: 23:00 in Italia con l'ora solare, 00:00 del lunedì con l'ora legale; comunque prima dell'import.
     - cron: "0 22 * * 0"
+    # Ricontrollo dal Mac, mercoledì. Di giorno: i cron di GitHub qui ritardano anche di 12 ore.
+    - cron: "0 10 * * 3"
   workflow_dispatch:
     inputs:
       dry_run:
         description: "Solo riepilogo, senza modificare i CSV né creare ramo o PR"
+        type: boolean
+        default: false
+      mac:
+        description: "Ricontrollo dal Mac mini (solo da main)"
         type: boolean
         default: false
 
@@ -34,15 +45,60 @@ permissions:
   checks: read # check-run del commit (attesa CI)
 
 concurrency:
-  group: recheck-sources
+  group: recheck-sources-${{ (github.event.schedule == '0 10 * * 3' || inputs.mac) && 'mac' || 'fonti' }}
   cancel-in-progress: false
 
 env:
-  BRANCH: bot/ricontrollo-fonti
+  MAC: ${{ github.event.schedule == '0 10 * * 3' || inputs.mac }}
+  BRANCH: ${{ (github.event.schedule == '0 10 * * 3' || inputs.mac) && 'bot/ricontrollo-mac' || 'bot/ricontrollo-fonti' }}
+  TITOLO: ${{ (github.event.schedule == '0 10 * * 3' || inputs.mac) && 'Ricontrollo dal Mac' || 'Ricontrollo settimanale' }}
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  # Runner self-hosted: nessun segreto, nessuna credenziale nel checkout. Solo main.
+  mac:
+    if: ${{ github.repository == 'AndreaAzzarello/EventiVicini' && github.ref == 'refs/heads/main' && (github.event.schedule == '0 10 * * 3' || inputs.mac) }}
+    runs-on: [self-hosted, macOS, ARM64, mac-eventi]
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: tools/importer
+    steps:
+      # Il runner è uno solo: partendo ora il giro finirebbe addosso a scarica-fonti (06:45 UTC).
+      - name: Orario
+        working-directory: .
+        run: |
+          now=$((10#$(date -u +%H%M)))
+          if [ "$now" -ge 430 ] && [ "$now" -lt 730 ]; then
+            echo "::error title=Ricontrollo dal Mac::sono le $(date -u +%H:%M) UTC: tra le 04:30 e le 07:30 il Mac serve a scarica-fonti, rilancia più tardi"
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Python 3.11 o più recente
+        run: |
+          PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || true)
+          [ -n "$PY" ] || { echo "::error::serve Python 3.11+ per l'utente runner-eventi (vedi #54)"; exit 1; }
+          "$PY" -m venv .venv
+          .venv/bin/pip install --quiet -r requirements.txt
+      - name: Ricontrollo dal Mac
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: .venv/bin/python activate.py --tutte --dal-mac ${{ inputs.dry_run && '--dry-run' || '' }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ricontrollo-mac-sources
+          path: tools/importer/sources
+          retention-days: 1
+          if-no-files-found: error
+
   recheck:
+    needs: mac
+    # La domenica `mac` è saltato e si va avanti; se il Mac era richiesto e non è riuscito ci si ferma.
+    if: ${{ !cancelled() && (needs.mac.result == 'success' || (needs.mac.result == 'skipped' && github.event.schedule != '0 10 * * 3' && !inputs.mac)) }}
     runs-on: ubuntu-latest
     # Stima: ~1.000 comuni respinti, 12 in parallelo a 1 richiesta/s per sito, 1-2 ore. Limite GitHub: 6 ore.
     timeout-minutes: 240
@@ -98,6 +154,7 @@ jobs:
       - run: python -m pytest -q tests --deselect tests/test_source_licenses.py::test_il_file_del_web_coincide_con_i_csv
 
       - uses: actions/cache@v5
+        if: ${{ env.MAC != 'true' }}
         with:
           path: |
             tools/importer/geocache.json
@@ -107,9 +164,17 @@ jobs:
 
       # Il riepilogo (rivalutati / attivati / ancora respinti, per regione) va in GITHUB_STEP_SUMMARY.
       - name: Ricontrollo
+        if: ${{ env.MAC != 'true' }}
         run: >
           python activate.py --tutte --only-reason "nessun evento futuro valido" --workers 12 --salta-subnet-mac
           ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Fonti ricontrollate dal Mac
+        if: ${{ env.MAC == 'true' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: ricontrollo-mac-sources
+          path: tools/importer/sources
 
       # La tabella delle licenze si rigenera sempre dai CSV, anche in dry_run (in quel caso non si committa).
       - name: Tabella licenze dai CSV
@@ -136,11 +201,11 @@ jobs:
             exit 0
           fi
           if git diff --cached --quiet -- sources; then
-            msg="Ricontrollo settimanale: tabella licenze rigenerata dai CSV"
+            msg="$TITOLO: tabella licenze rigenerata dai CSV"
             riepilogo="Tabella licenze rigenerata dai CSV."
           else
             n=$(git diff --cached -U0 sources | grep -c '^+.*;attivo;' || true)
-            msg="Ricontrollo settimanale: attivate $n fonti ora con eventi futuri"
+            msg="$TITOLO: attivate $n fonti ora con eventi futuri"
             riepilogo="Attivate $n fonti ora con eventi futuri."
           fi
           git config user.name "github-actions[bot]"
@@ -189,7 +254,8 @@ jobs:
   # Runner nuovo: nessun Python, nessun codice del repo. Il PAT sta solo qui.
   pubblica:
     needs: recheck
-    if: ${{ !inputs.dry_run && needs.recheck.outputs.publish != '' }}
+    # !cancelled(): senza, il job `mac` saltato (a monte di recheck) farebbe saltare anche questo.
+    if: ${{ !cancelled() && needs.recheck.result == 'success' && !inputs.dry_run && needs.recheck.outputs.publish != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45 # fino a 28 minuti di attesa della CI
     env:
@@ -226,7 +292,7 @@ jobs:
           fi
           git checkout "$BRANCH"
           while IFS= read -r f; do
-            if [[ "$f" =~ ^tools/importer/sources/[^/]+\.csv$ ]] || [ "$f" = "web/src/lib/data/fonti-licenze.ts" ]; then
+            if [[ "$f" =~ ^tools/importer/sources/[^/]+\.csv$ ]] || [ "$f" = "tools/importer/sources/mac-mini.txt" ] || [ "$f" = "web/src/lib/data/fonti-licenze.ts" ]; then
               continue
             fi
             echo "::error title=Ricontrollo::il commit tocca un file non ammesso (${f}): nessun push"
@@ -256,11 +322,11 @@ jobs:
 
           body="$RUNNER_TEMP/pr-body.md"
           {
-            echo "Ricontrollo settimanale delle fonti del ${data} (ora italiana)."
+            echo "$TITOLO delle fonti del ${data} (ora italiana)."
             echo
             echo "$RIEPILOGO"
             echo
-            echo "Il workflow ha aggiornato tools/importer/sources/*.csv, rigenerato web/src/lib/data/fonti-licenze.ts e verificato la parità con i CSV."
+            echo "Il workflow ha aggiornato tools/importer/sources/ (CSV e, dal Mac, mac-mini.txt), rigenerato web/src/lib/data/fonti-licenze.ts e verificato la parità con i CSV."
             echo "La PR si unisce da sola in squash quando i check web, rules e importer sono verdi. Se uno fallisce resta aperta e non si unisce."
             echo
             echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
