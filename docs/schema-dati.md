@@ -309,7 +309,7 @@ L'admin è l'email fissa di `isAdmin()`, con email verificata, ripetuta in `web/
 
 Limiti noti:
 
-- La lettura pubblica degli eventi non esiste: la fa solo il Worker con l'account di servizio. Senza il segreto `FIREBASE_READER_SA` ripiega sulla chiave web e sulle regole (vedi [architettura.md](architettura.md#variabili-dambiente)).
+- La lettura pubblica degli eventi non esiste: la fa solo il Worker con l'account di servizio. Senza il segreto `FIREBASE_READER_SA` prova con la chiave web, che le regole rifiutano (403) (vedi [architettura.md](architettura.md#variabili-dambiente)).
 - Le segnalazioni sono aperte a chiunque: contro gli abusi ci sono la validazione delle regole, il freno nel browser (`ev:reported`) e App Check con Cloudflare Turnstile, con enforcement su Firestore dal 10 novembre 2026 secondo [sicurezza-prossimi-passi.md](sicurezza-prossimi-passi.md). Lo stato attuale dell'enforcement va riletto nella console Firebase.
 - I campi che scrive l'importer (`contentHash`, `missingRuns`, `removedAt`, `imageMiniUrl`…) non sono validati dalle regole, perché l'Admin SDK le salta: il controllo è nel codice dell'importer.
 - I legami tra documenti (`eventId`, `ownerId`) sono controllati dalle regole solo in alcuni punti (vedi «Relazioni»).

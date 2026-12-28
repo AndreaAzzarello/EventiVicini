@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('$env/dynamic/private', () => ({ env: {} }));
+const cfg = vi.hoisted(() => ({ env: {} as Record<string, string | undefined> }));
+vi.mock('$env/dynamic/private', () => cfg);
 vi.mock('$env/dynamic/public', () => ({ env: { PUBLIC_FIREBASE_PROJECT_ID: 'p', PUBLIC_FIREBASE_API_KEY: 'k' } }));
 
 const H = 3_600_000;
@@ -33,6 +34,7 @@ const fakeCaches = {
 let fetchMock: ReturnType<typeof vi.fn>;
 let status = 200;
 beforeEach(() => {
+	cfg.env = {};
 	store.clear();
 	status = 200;
 	vi.resetModules();
@@ -96,6 +98,42 @@ describe('cache dei dati Firestore', () => {
 		);
 		await expect(f.eventsAround(center, 25)).rejects.toThrow('429');
 		expect([...store.keys()].some((k) => k.includes('near'))).toBe(false); // nessuna lista in cache
+	});
+
+	describe('token dell’account di servizio rifiutato', () => {
+		/** Account con chiave usa e getta; lo scambio del token risponde come dice `ok`, Firestore come sopra. */
+		async function withAccount() {
+			const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+			const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+			cfg.env = { FIREBASE_READER_SA: JSON.stringify({ client_email: 'reader@demo', private_key: btoa(String.fromCharCode(...der)) }) };
+			const token = { ok: true };
+			const firestore = fetchMock.getMockImplementation() as (u: string, init?: { body?: string }) => Promise<Response>;
+			fetchMock.mockImplementation(async (u: string, init?: { body?: string }) => {
+				if (!u.startsWith('https://oauth2.googleapis.com/')) return firestore(u, init);
+				return token.ok ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 })) : new Response('{}', { status: 400 });
+			});
+			return token;
+		}
+		const firestoreCalls = () => fetchMock.mock.calls.filter(([u]) => String(u).includes('firestore.googleapis.com'));
+
+		it('con una copia scaduta si serve la copia, senza ripiegare sulla chiave web', async () => {
+			const token = await withAccount();
+			const f = await import('./firestore');
+			await f.eventsAround(center, 25);
+			vi.setSystemTime(Date.now() + 7 * H); // scaduti sia la lista sia il token
+			token.ok = false;
+			fetchMock.mockClear();
+			expect((await f.eventsAround(center, 25)).events[0].id).toBe('e1');
+			expect(fetchMock).toHaveBeenCalled(); // il rinnovo è stato tentato
+			expect(firestoreCalls()).toEqual([]);
+		});
+
+		it('senza copia l’errore arriva a chi chiama, senza ripiegare sulla chiave web', async () => {
+			(await withAccount()).ok = false;
+			const f = await import('./firestore');
+			await expect(f.eventsAround(center, 25)).rejects.toThrow('HTTP 400');
+			expect(firestoreCalls()).toEqual([]);
+		});
 	});
 
 	describe('limiti anti-abuso', () => {
