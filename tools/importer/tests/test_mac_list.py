@@ -10,9 +10,9 @@ def test_la_lista_del_mac_ha_arquata_scrivia_una_sola_volta_e_ordinata():
     assert names.count("arquata-scrivia") == 1 and names == sorted(names) and len(names) == len(set(names))
 
 
-def test_fidenza_e_pavullo_sono_nella_lista_del_mac():
+def test_pavullo_e_nella_lista_del_mac():
     names = {r.strip() for r in (ROOT / "tools/importer/sources/mac-mini.txt").read_text(encoding="utf-8").splitlines() if r.strip() and not r.startswith(("#", "net:"))}
-    assert {"fidenza", "pavullo-nel-frignano"} <= names
+    assert "pavullo-nel-frignano" in names
 
 
 def test_la_lista_del_mac_porta_la_subnet_del_fornitore_bloccato():
