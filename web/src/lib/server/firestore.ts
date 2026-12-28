@@ -1,5 +1,5 @@
 // Letture Firestore lato server via API REST pubblica: niente Admin SDK nel Worker.
-// Credenziali: account di servizio di sola lettura (gauth.ts); finché il segreto non c'è si ripiega sulla lettura pubblica con la API key web.
+// Credenziali: account di servizio di sola lettura (gauth.ts); senza segreto si usa la API key web, che in produzione le regole rifiutano (403).
 import { env } from '$env/dynamic/private';
 import { env as pub } from '$env/dynamic/public';
 import { compareEvents, fromData, type Event } from '$lib/event';
@@ -50,7 +50,7 @@ export let readCount = 0; // per i test e per la stima delle letture
 async function call<T>(path: string, body?: unknown): Promise<T | null> {
 	const r = root();
 	// Con l'account di servizio si legge con il suo token (le regole non si applicano, i permessi sono quelli IAM);
-	// senza (segreto assente) si ripiega sulla chiave web e sulla lettura pubblica delle regole. Mai entrambi.
+	// senza (segreto assente) si usa la chiave web, che le regole rifiutano in produzione (403). Mai entrambi.
 	const authorization = await firestoreAuthHeader();
 	const sep = path.includes('?') ? '&' : '?';
 	const res = await fetch(`${r.url}${path}${!authorization && r.key ? sep + r.key : ''}`, {
