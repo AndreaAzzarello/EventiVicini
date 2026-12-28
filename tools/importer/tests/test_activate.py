@@ -1,9 +1,11 @@
 """Regola di attivazione automatica: una condizione per test, più le righe protette."""
 
 import sys
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -328,3 +330,70 @@ def test_i_comuni_dello_stesso_hosting_non_vanno_in_fila(monkeypatch):
     monkeypatch.setattr(activate, "Geocoder", lambda *a, **k: SimpleNamespace(save=lambda: None))
     assert activate.main(["--tutte", "--dry-run", "--workers", "1"]) == 0
     assert visti == ["a1", "b", "a2"]
+
+
+CC = "<p>I contenuti del sito sono rilasciati con licenza CC-BY 4.0.</p>"
+NC = "<p>I contenuti possono essere riutilizzati per scopi non commerciali | solo così.</p>"
+LEGALI = {  # comune: (status, corpo o destinazione del rimando, motivo atteso nella nota)
+    "pulita": (200, CC, None),
+    "nc": (200, CC + NC, "clausola non commerciale nelle note legali"),
+    "riservata": (200, CC + "<p>Tutti i diritti riservati.</p>", "clausola restrittiva nelle note legali"),
+    "guasto": (503, "", "note legali non verificabili (HTTP 503"),
+    "vietata": (200, CC, "note legali non verificabili (vietata da robots.txt"),
+    "altrove": (301, "https://altro.it/note", "note legali non verificabili (rimanda a un altro host"),
+    "allahome": (301, "https://allahome.it/", "note legali non verificabili (la pagina è la home"),
+    "muta": (200, "<p>Benvenuti.</p>", "note legali non verificabili (nella pagina non c'è la licenza aperta"),
+    "piede": (200, "<p>Tutti i diritti riservati.</p>", "note legali non verificabili (nella pagina non"),
+    "sharealike": (200, CC.replace("CC-BY", "CC-BY-SA"), "note legali non verificabili (ora dichiara CC-BY-SA-4.0"),
+    "senzaeventi": (200, CC, "dry-run: nessun evento futuro valido"),
+}
+
+
+@pytest.mark.parametrize("dry", [False, True])
+def test_attivazione_rilegge_le_note_legali(monkeypatch, tmp_path, capsys, dry):
+    viste, scritte = [], []
+
+    def handler(request):
+        host, path = request.url.host.removesuffix(".it"), request.url.path
+        viste.append(host + path)
+        if path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /" if host == "vietata" else "")
+        status, body, _ = LEGALI[host]
+        if path == "/":
+            return httpx.Response(200, text=CC)
+        return httpx.Response(status, headers={"location": body}) if status == 301 else httpx.Response(status, text=body)
+
+    def riga(c, **kw):
+        return row(comune=c, codice_istat=c, sito=f"https://{c}.it", stato="da_verificare",
+                   note=f"licenza[attivare]: https://{c}.it/note — «x»", **kw)
+
+    rows = [riga(c) for c in LEGALI]
+    rows += [row(comune=s, codice_istat=s, stato=s) for s in ("attivo", "sospeso")]
+    prima = [dict(r) for r in rows]
+    client = httpx.Client
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(activate.httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(activate, "Fetcher", partial(activate.Fetcher, min_interval=0, backoff=0))
+    monkeypatch.setattr(activate, "NetGate", lambda: NetGate(Network(lambda h: None), ip_interval=0))
+    monkeypatch.setattr(activate, "CACHE_DIR", None)
+    monkeypatch.setattr(activate, "HERE", tmp_path)
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "write_rows", lambda r: scritte.append(r))
+    monkeypatch.setattr(activate, "fetch_events", lambda r, c, now: (
+        [], "dry-run: nessun evento futuro valido" if r["comune"] == "senzaeventi" else None))
+    monkeypatch.setattr(activate, "judge", lambda *a: None)
+    assert activate.main(["--tutte"] + ["--dry-run"] * dry) == 0
+
+    out = capsys.readouterr().out
+    assert "Attivi: 1 su 11" in out
+    assert not [v for v in viste if v.startswith(("altro/", "senzaeventi"))] and "vietata/note" not in viste
+    if dry:
+        assert scritte == [] and rows == prima
+        return
+    assert rows[-2:] == prima[-2:]
+    for r, (_, _, motivo) in zip(rows, LEGALI.values()):
+        assert r["stato"] == ("attivo" if motivo is None else "da_verificare"), r["comune"]
+        assert motivo is None or r["note"].startswith(f"attivazione: {motivo}"), r["note"]
+        assert check(r) is None and activate.note_url(r) == f"https://{r['comune']}.it/note"  # resta rivalutabile
+    assert [r["comune"] for r in select(rows, None, "nessun evento futuro valido")] == [
+        "guasto", "vietata", "altrove", "allahome", "muta", "piede", "sharealike", "senzaeventi"]
