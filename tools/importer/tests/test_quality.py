@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 from geo import PROVINCES, enrich  # noqa: E402
 from geocode import Geocoder  # noqa: E402
 from mapping import clean_street, dedupe_key, geocode_queries  # noqa: E402
-from run import locate  # noqa: E402
+from run import clean_texts, locate  # noqa: E402
 
 SASSUOLO = SimpleNamespace(city="Sassuolo", province="MO", viewbox=PROVINCES["MO"][1])
 BOX = PROVINCES["MO"][1]
@@ -125,12 +125,10 @@ def test_eventi_spariti_dalla_fonte_due_import_poi_removed():
     assert stale_updates({"g": old | {"removedAt": 1}}, set(), ok, now, 60 * day) == {}
 
 
-def test_migrate_texts_ripulisce_solo_se_serve():
-    from migrate import text_updates
-
-    docs = [("a", {"title": "Dolcetto &amp; scherzetto", "shortDescription": "<div>Ciao<br>mondo</div>", "address": "via Roma"}),
-            ("b", {"title": "Pulito", "shortDescription": "Già a posto", "venueName": ""})]
-    assert text_updates(docs) == [("a", {"title": "Dolcetto & scherzetto", "shortDescription": "Ciao\nmondo"})]
+def test_clean_texts_ripulisce_titolo_e_descrizione():
+    e = {"title": "Dolcetto &amp; scherzetto", "shortDescription": "<div>Ciao<br>mondo</div>", "venueName": "", "address": "via Roma"}
+    clean_texts(e)
+    assert e == {"title": "Dolcetto & scherzetto", "shortDescription": "Ciao\nmondo", "venueName": "", "address": "via Roma"}
 
 
 def test_geocoding_budget_e_centro_del_comune_sempre_disponibile(tmp_path):

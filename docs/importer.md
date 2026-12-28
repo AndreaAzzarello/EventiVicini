@@ -76,13 +76,6 @@ python copertura.py --no-estimate       # solo i conteggi del registro
 
 Le credenziali per la scrittura arrivano solo da variabili d'ambiente (vedi [variabili d'ambiente](architettura.md#variabili-dambiente)). Con `GOOGLE_APPLICATION_CREDENTIALS` il file sta fuori dal repository. `.gitignore` esclude i file `*serviceAccount*.json` e `*-firebase-adminsdk-*.json`.
 
-**Migrazione degli eventi esistenti.** `migrate.py` è una tantum: aggiunge `geohash`, `city`, `citySlug`, `province` e `region` agli eventi che non li hanno. Legge l'intera collezione una volta sola e fa il reverse geocoding con la cache. Gli eventi senza coordinate valide vengono elencati: vanno sistemati a mano in `/admin`.
-
-```powershell
-python migrate.py --dry-run    # mostra cosa cambierebbe, non scrive
-python migrate.py              # scrive
-```
-
 **`geocode.py --clean`** toglie da `geocache.json` i "non trovato" (si riprovano alla prossima esecuzione) e i risultati fuori dal riquadro della provincia nominata nella query. Serve dopo aver corretto un riquadro o una query.
 
 **`seed_demo.py`** carica 10 eventi demo con id `demo-01`…`demo-10`; con `--delete` li rimuove. Funziona **solo con l'emulatore Firestore**: `FIRESTORE_EMULATOR_HOST` deve essere impostato su `127.0.0.1`, `localhost` o `[::1]`, altrimenti lo script si ferma con un errore. Usa il progetto `demo-eventi` e non legge le credenziali, quindi non può scrivere sul progetto reale. Con l'emulatore avviato (`npm run emulators`, da `web/`):
