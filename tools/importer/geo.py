@@ -91,7 +91,7 @@ def place_from_nominatim(address: dict | None, city: str | None = None, province
         "city": name,
         "citySlug": slugify(name),
         "province": prov or province or "",
-        "region": address.get("state", ""),
+        "region": address.get("state") or address.get("region", ""),  # a volte Nominatim dà "region" invece di "state"
         "locality": locality,
     }
 
@@ -104,6 +104,8 @@ def enrich(ev: dict, place: dict | None, fallback: dict) -> dict:
     ev["citySlug"] = loc.get("citySlug") or slugify(loc["city"])
     ev["province"] = loc.get("province", "")
     ev["region"] = loc.get("region", "")
+    if not ev["region"] and ev["province"] and ev["province"] == fallback.get("province"):
+        ev["region"] = fallback.get("region", "")  # solo stessa provincia: mai indovinare la regione
     if loc.get("locality"):
         ev["locality"] = loc["locality"]
     return ev

@@ -46,7 +46,7 @@ export function placeFromNominatim(address: Record<string, string> | undefined):
 		city,
 		citySlug: slugify(city),
 		province: iso.startsWith('IT-') ? iso.slice(3) : '',
-		region: address.state || ''
+		region: address.state || address.region || '' // a volte Nominatim dà `region` invece di `state`
 	};
 }
 
