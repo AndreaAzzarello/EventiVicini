@@ -82,6 +82,19 @@ def test_enrich_usa_la_fonte_se_manca_il_reverse():
     assert ev["citySlug"] == "modena" and ev["province"] == "MO" and len(ev["geohash"]) == 10
 
 
+def test_regione_senza_state():
+    # Risposta reale di Nominatim: a volte la regione sta in "region", non in "state".
+    addr = {"town": "Lissone", "county": "Monza e Brianza", "ISO3166-2-lvl6": "IT-MB", "region": "Lombardia"}
+    assert place_from_nominatim(addr, "Lissone", "MB")["region"] == "Lombardia"
+
+
+@pytest.mark.parametrize("province, region", [("MI", "Lombardia"), ("PC", "")])
+def test_enrich_regione_della_fonte_solo_nella_stessa_provincia(province, region):
+    place = {"city": "X", "province": province, "region": ""}
+    ev = enrich({"lat": 45.46, "lng": 9.19}, place, {"city": "Milano", "province": "MI", "region": "Lombardia"})
+    assert ev["region"] == region
+
+
 def fake_client(counter: dict) -> httpx.Client:
     """Plone restituisce la fixture, Nominatim un indirizzo fisso; conta le richieste."""
     items = json.loads(FIXTURE.read_text(encoding="utf-8"))["items"]

@@ -21,6 +21,7 @@ describe('geo', () => {
 		expect(
 			placeFromNominatim({ town: 'Formigine', county: 'Modena', 'ISO3166-2-lvl6': 'IT-MO', state: 'Emilia-Romagna' })
 		).toEqual({ city: 'Formigine', citySlug: 'formigine', province: 'MO', region: 'Emilia-Romagna' });
+		expect(placeFromNominatim({ town: 'Lissone', 'ISO3166-2-lvl6': 'IT-MB', region: 'Lombardia' })?.region).toBe('Lombardia');
 		expect(placeFromNominatim({ state: 'Lazio' })).toBeNull();
 		expect(placeFromNominatim(undefined)).toBeNull();
 	});
