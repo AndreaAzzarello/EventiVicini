@@ -11,7 +11,6 @@ from adapters import SOURCES, load_sources  # noqa: E402
 from geo import enrich, geohash, place_from_nominatim, slugify  # noqa: E402
 from geocode import Geocoder  # noqa: E402
 from mapping import ROME  # noqa: E402
-from migrate import plan  # noqa: E402
 from registry import COLUMNS  # noqa: E402
 from run import collect  # noqa: E402
 
@@ -126,18 +125,6 @@ def test_collect_aggiunge_geohash_e_localita(tmp_path, monkeypatch):
 def test_adapter_hanno_interfaccia_comune():
     for a in SOURCES.values():
         assert a.name and a.city and a.province and a.region and callable(a.events)
-
-
-def test_migrazione_solo_eventi_incompleti(tmp_path):
-    counter: dict = {}
-    g = Geocoder(fake_client(counter), tmp_path / "c.json")
-    complete = {"lat": 44.6, "lng": 10.9, "geohash": "srbj", "city": "Modena", "citySlug": "modena",
-                "province": "MO", "region": "Emilia-Romagna"}
-    docs = [("ok", complete), ("vecchio", {"lat": 44.573, "lng": 10.847}), ("rotto", {"lat": 0, "lng": 0})]
-    updates, broken = plan(docs, g)
-    assert [u[0] for u in updates] == ["vecchio"]
-    assert updates[0][1]["city"] == "Formigine" and updates[0][1]["geohash"] == geohash(44.573, 10.847)
-    assert broken == ["rotto"]
 
 
 def test_geocoder_strict_il_budget_vale_anche_per_le_richieste_essenziali(tmp_path):

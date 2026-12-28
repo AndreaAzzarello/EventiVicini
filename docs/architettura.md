@@ -74,7 +74,6 @@ tools/importer/
   cleanup.py           pulizia giornaliera del database (eventi e proposte scaduti)
   activate.py          attivazione automatica delle fonti (regola approvata)
   ci_report.py         matrice per regione e riepilogo unico del workflow
-  migrate.py           migrazione una tantum degli eventi esistenti
   adapters/            fonti: base.py (interfaccia), plone.py, wordpress.py, __init__.py (registro)
   sources/<regione>.csv   registro delle fonti, un file per regione (comuni, CMS, licenza, stato)
   provinces.json       riquadri delle province (generato da build_provinces.py)
