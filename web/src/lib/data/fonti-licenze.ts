@@ -135,6 +135,7 @@ export const fontiLicenze: Record<'CC-BY-4.0' | 'CC-BY-3.0', string[]> = {
 "comune.bronzolo.bz.it",
 "comune.brugherio.mb.it",
 "comune.brunico.bz.it",
+"comune.brusaporto.bg.it",
 "comune.brusimpiano.va.it",
 "comune.buccinasco.mi.it",
 "comune.buggiano.pt.it",
