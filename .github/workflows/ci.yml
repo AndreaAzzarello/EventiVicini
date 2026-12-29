@@ -43,7 +43,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: tools/importer/requirements.txt
-      - run: pip install -r requirements.txt
+      - run: |
+          pip install --require-hashes --only-binary=:all: -r requirements.txt
       - run: python -m pytest -q tests
 
   # Test e2e Playwright contro gli emulatori Firebase (auth + firestore). Nessun segreto: .env.example ha solo valori demo,

@@ -58,7 +58,7 @@ jobs:
           [ -n "$PY" ] || { echo "::error::serve Python 3.11+ per l'utente runner-eventi (vedi #54: brew install python@3.12, poi aggiorna .path del runner)"; exit 1; }
           "$PY" --version
           "$PY" -m venv .venv
-          .venv/bin/pip install --quiet -r requirements.txt
+          .venv/bin/pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt
       - name: Scarica
         id: scarica
         timeout-minutes: 52 # rete di sicurezza oltre scarica.DEADLINE (45 min): scade lo step, non il job, e l'upload parte

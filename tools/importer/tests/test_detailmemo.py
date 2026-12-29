@@ -111,12 +111,12 @@ def test_workflow_salva_httpcache_per_regione_con_chiave_nuova_a_ogni_run():
 
     text = (Path(__file__).parents[3] / ".github" / "workflows" / "import-events.yml").read_text(encoding="utf-8")
     steps = re.split(r"\n      - ", text.split("\n  import:")[1].split("\n  cleanup:")[0])
-    saving = [s for s in steps if s.startswith("uses: actions/cache@") and "tools/importer/.httpcache" in s]
+    saving = [s for s in steps if s.startswith("uses: actions/cache/save@") and "tools/importer/.httpcache" in s]
     assert len(saving) == 1
     s = saving[0]
-    assert re.search(r"if: \$\{\{ !inputs\.dry_run \}\}", s)                       # il dry-run non sposta in avanti la cache
+    assert re.search(r"if: \$\{\{ !inputs\.dry_run && ", s)                       # il dry-run non sposta in avanti la cache
     assert "key: importer-${{ matrix.region }}-${{ github.run_id }}" in s            # una chiave per regione, nuova a ogni run
-    assert "restore-keys: importer-${{ matrix.region }}-" in s                       # ripristina la più recente della regione
+    assert "restore-keys: importer-${{ matrix.region }}-" in text                    # il job `stato` ripristina la più recente
     assert "tools/importer/geocache.json" in s and "tools/importer/manifests" in s   # elenco dei percorsi invariato (vedi commento nel workflow)
 
 

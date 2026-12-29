@@ -1,0 +1,9 @@
+# Dipendenze dirette. requirements.txt (lock con hash, per Windows, Linux e macOS) si rigenera da qui:
+# uv pip compile requirements.in --universal --generate-hashes --python-version 3.11 -o requirements.txt
+httpx==0.28.1
+firebase-admin==6.9.0
+python-dateutil==2.9.0.post0
+tzdata==2025.2
+protego==0.7.0
+pytest==9.0.3
+selectolax==1.0.2

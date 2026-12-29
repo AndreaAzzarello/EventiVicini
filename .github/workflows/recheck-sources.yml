@@ -113,7 +113,7 @@ jobs:
           PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || true)
           [ -n "$PY" ] || { echo "::error::serve Python 3.11+ per l'utente runner-eventi (vedi #54)"; exit 1; }
           "$PY" -m venv .venv
-          .venv/bin/pip install --quiet -r requirements.txt
+          .venv/bin/pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt
       - name: Ricontrollo dal Mac
         env:
           PYTHONUNBUFFERED: "1"
@@ -154,7 +154,8 @@ jobs:
           cache: pip
           cache-dependency-path: tools/importer/requirements.txt
 
-      - run: pip install -r requirements.txt
+      - run: |
+          pip install --require-hashes --only-binary=:all: -r requirements.txt
 
       # Il ricontrollo è produzione: il test di parità tabella-CSV non deve fermarlo (la tabella si rigenera più sotto).
       # Se rinomini il test aggiorna questo id: --deselect con un id inesistente non dà errore.
