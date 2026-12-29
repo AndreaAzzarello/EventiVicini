@@ -47,3 +47,11 @@ def test_l_artifact_parte_anche_se_scarica_scade():
     step_min = int(re.search(r"- name: Scarica\n        id: scarica\n        timeout-minutes: (\d+)", job)[1])
     assert scarica.DEADLINE / 60 < step_min < job_min
     assert re.search(r"upload-artifact@\S+ # \S+\r?\n        if: \$\{\{ !cancelled\(\) && steps\.scarica\.outcome != 'skipped' \}\}", job)  # mai la cartella di un giro prima
+
+
+def test_il_riepilogo_viene_dopo_l_upload_e_non_fa_fallire_il_run():
+    job = WF.split("\n  scarica:\n")[1]
+    step = job.split("- name: Riepilogo\n")[1]
+    assert job.index("upload-artifact@") < job.index("- name: Riepilogo")
+    assert "if: ${{ !cancelled() && steps.scarica.outcome != 'skipped' }}" in step and "continue-on-error: true" in step
+    assert "--report riepilogo-mac.json" in job and "mac-summary riepilogo-mac.json" in step

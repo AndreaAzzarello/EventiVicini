@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from ci_report import BUDGET, QUOTA, load_sizes, matrix, read_floor, reconcile_days, simulate, summary, update_sizes  # noqa: E402
+from ci_report import BUDGET, QUOTA, load_sizes, mac_summary, main, matrix, read_floor, reconcile_days, simulate, summary, update_sizes  # noqa: E402
 
 
 def row(regione, stato="attivo"):
@@ -323,3 +323,28 @@ def test_soglia_assoluta_non_nasconde_un_calo_grande():
 
 def test_il_minimo_copre_la_riconciliazione_con_i_bundle():
     assert read_floor(244) >= 635  # Calabria: 1,95 letture per evento + 154 bundle (run 51284681566)
+
+
+def test_riepilogo_del_mac_totali_riuscite_fallite_e_giro_interrotto():
+    doc = {"names": ["a", "b", "c"], "seconds": 125.4, "done": False, "deadline": True,
+           "results": {"a": {"events": 7, "error": None}, "b": {"events": 0, "error": "PermissionError: /Users/x/f", "crash": "PermissionError"}}}
+    text = mac_summary(doc)
+    assert "3 fonti in elenco, 1 riuscite, 1 fallite, 1 senza esito, 7 eventi grezzi; durata almeno 2 min 5 s." in text
+    assert "Scadenza dei 45 minuti" in text and "interrotto" in text and "Senza esito: `c`." in text
+    assert "| `b` | `PermissionError` |" in text and "| `a` | 7 |" in text and "/Users/" not in text
+
+
+def test_riepilogo_del_mac_neutralizza_il_testo_dei_siti():
+    bad = "a|b`c<img src=x> [x](http://e) @tizio ::error::no\u202e\u200b\nseconda riga"
+    text = mac_summary({"names": [bad], "seconds": 1, "done": True, "deadline": False, "results": {bad: {"events": 0, "error": bad}}})
+    cell = "`a/b'c<img src=x> [x](http://e) @tizio : error: no`"
+    assert f"| {cell} | {cell} |" in text and "seconda" not in text
+
+
+def test_riepilogo_del_mac_senza_esiti_o_illeggibili(monkeypatch, tmp_path):
+    out = tmp_path / "s.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(out))
+    (tmp_path / "rotto.json").write_text("[1]", encoding="utf-8")
+    for name in ("manca.json", "rotto.json"):
+        assert main(["mac-summary", str(tmp_path / name)]) == 0
+    assert out.read_text(encoding="utf-8").count("Nessun dato") == 2

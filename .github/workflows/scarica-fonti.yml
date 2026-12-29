@@ -64,7 +64,7 @@ jobs:
         timeout-minutes: 52 # rete di sicurezza oltre scarica.DEADLINE (45 min): scade lo step, non il job, e l'upload parte
         env:
           PYTHONUNBUFFERED: "1"
-        run: .venv/bin/python scarica.py --list sources/mac-mini.txt --out fonti-mac --state "$HOME/.cache/scarica-fonti"
+        run: .venv/bin/python scarica.py --list sources/mac-mini.txt --out fonti-mac --state "$HOME/.cache/scarica-fonti" --report riepilogo-mac.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !cancelled() && steps.scarica.outcome != 'skipped' }} # anche se Scarica scade: quelli scritti valgono (nessuna fonte riuscita = cartella vuota, resta l'artifact di ieri)
         with:
@@ -72,3 +72,8 @@ jobs:
           path: tools/importer/fonti-mac
           retention-days: 3
           if-no-files-found: error
+      - name: Riepilogo
+        if: ${{ !cancelled() && steps.scarica.outcome != 'skipped' }} # dopo l'upload, così non può impedirlo
+        continue-on-error: true
+        timeout-minutes: 2
+        run: .venv/bin/python ci_report.py mac-summary riepilogo-mac.json

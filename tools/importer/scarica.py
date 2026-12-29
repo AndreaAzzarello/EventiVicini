@@ -4,7 +4,7 @@ Legge l'elenco in sources/mac-mini.txt e, per ogni fonte, scrive <out>/<fonte>.j
 restituisce l'adapter (nessun geocoding, nessuna deduplica, nessun accesso a Firestore: il Mac non ha segreti).
 Un file per fonte, con l'ora del download: chi lo rilegge decide per ogni fonte se è abbastanza fresco.
 
-    python scarica.py --list sources/mac-mini.txt --out fonti-mac [--state ~/.cache/scarica-fonti]
+    python scarica.py --list sources/mac-mini.txt --out fonti-mac [--state ~/.cache/scarica-fonti] [--report riepilogo.json]
 
 Con --state il Mac ricorda l'ultimo download riuscito di ogni fonte e ricontrolla (404/410/redirect = sparita) le pagine
 degli eventi che oggi non sono più in lista: l'esito per URL va in <out>/_liveness.json e l'importer lo usa al posto della
@@ -47,6 +47,7 @@ SOURCE_BUDGET = 180
 # Secondi per tutto il download: oltre, nessuna nuova richiesta e le fonti restanti vanno in errore. Sta sotto il timeout dello
 # step di scarica-fonti.yml, così il run finisce e l'artifact parte (#145).
 DEADLINE = 45 * 60
+DEADLINE_ERROR = "tempo del job esaurito"
 # Tetto del giro in un giorno normale, in minuti: oltre, il ricontrollo dal Mac (activate.py --dal-mac, #206) non attiva altre
 # fonti. Sta ben sotto DEADLINE perché nei giorni lenti il giro dura più del doppio.
 MAC_MAX_MIN = 25
@@ -115,19 +116,22 @@ def resolved_list(path: Path = LIST_FILE, sources: dict | None = None, network: 
 
 def download(names: list[str], out: Path, client: httpx.Client, now: datetime, horizon_days: int,
              budget: float | None = None, subnet_of: Callable[[str], str | None] | None = None,
-             deadline: float | None = None) -> dict[str, dict]:
+             deadline: float | None = None, progress: Callable[[dict], None] | None = None) -> dict[str, dict]:
     """Scrive un file per fonte e restituisce {nome: {"events": n, "error": str|None}}. Un nome sconosciuto o regionale
     è un errore dell'elenco, non della rete: non si scarica e si segnala.
     subnet_of (host → subnet): se un'intera subnet non si connette (MAX_CONNECT_FAILS fallimenti di connessione di fila, nessun
     successo in mezzo) le sue fonti restanti non si tentano: scrivono un file in errore, come un sito muto. Così un blocco anche
     del Mac non consuma il tempo del job con centinaia di timeout.
-    deadline (secondi per tutto il giro): la fonte in corso si ferma alla richiesta successiva, le restanti non si tentano."""
+    deadline (secondi per tutto il giro): la fonte in corso si ferma alla richiesta successiva, le restanti non si tentano.
+    progress: chiamata con gli esiti raccolti fin lì prima di ogni fonte (restano scritti se il processo viene ucciso)."""
     out.mkdir(parents=True, exist_ok=True)
     run.METER.attach(client)
     result: dict[str, dict] = {}
     fails: dict[str, int] = {}  # subnet → fallimenti di connessione consecutivi
     started = time.monotonic()
     for name in names:
+        if progress:
+            progress(result)
         source = run.SOURCES.get(name)
         if source is None or is_regional(source):
             result[name] = {"events": 0, "error": "fonte sconosciuta o regionale: non va nell'elenco del Mac"}
@@ -137,7 +141,7 @@ def download(names: list[str], out: Path, client: httpx.Client, now: datetime, h
         left = None if deadline is None else deadline - (time.monotonic() - started)
         skip = None
         if left is not None and left <= 0:
-            skip = "tempo del job esaurito: non tentata"
+            skip = f"{DEADLINE_ERROR}: non tentata"
         elif sub and not sub.startswith("host:") and fails.get(sub, 0) >= MAX_CONNECT_FAILS:
             skip = f"subnet {sub} non raggiungibile nemmeno dal Mac ({MAX_CONNECT_FAILS} connessioni fallite di fila): non tentata"
         if skip:
@@ -147,12 +151,12 @@ def download(names: list[str], out: Path, client: httpx.Client, now: datetime, h
         cut = left is not None and (budget is None or left < budget)  # finisce prima il tempo del job di quello della fonte
         run.METER.start(left if cut else budget)
         events: list[dict] = []
-        error = None
+        error = crash = None
         try:
             events = list(source.events(client, now, horizon_days))
             fails.pop(sub, None)
         except BudgetExceeded as e:
-            error = "tempo del job esaurito: saltata a metà" if cut else f"saltata: {e}"
+            error = f"{DEADLINE_ERROR}: saltata a metà" if cut else f"saltata: {e}"
         except httpx.HTTPError as e:
             error = logsafe.redact(str(e)) or type(e).__name__
             if sub and isinstance(e, CONNECT_FAILED):
@@ -161,12 +165,15 @@ def download(names: list[str], out: Path, client: httpx.Client, now: datetime, h
                 fails.pop(sub, None)  # il sito ha risposto (403, errore di lettura): la rete c'è
         except Exception as e:  # un bug o una pagina anomala in una fonte non ferma le altre
             log.exception("%s: errore imprevisto", name)
-            error = logsafe.redact(f"{type(e).__name__}: {e}")
+            crash = type(e).__name__
+            error = logsafe.redact(f"{crash}: {e}")
         seconds, requests = run.METER.stop()
         log.info("%s: %.1f s, %d richieste, %s", name, seconds, requests,
                  f"errore ({error[:120]})" if error else f"ok, {len(events)} eventi grezzi")
         _write(out, name, source, now, horizon_days, error, events)
         result[name] = {"events": 0 if error else len(events), "error": error}
+        if crash:  # il messaggio di un errore imprevisto può citare percorsi del Mac: nel riepilogo pubblico va solo il tipo
+            result[name]["crash"] = crash
     return result
 
 
@@ -177,6 +184,18 @@ def _write(out: Path, name: str, source, now: datetime, horizon_days: int, error
     tmp = out / f"{name}.json.tmp"
     tmp.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.replace(out / f"{name}.json")
+
+
+def _write_report(path: Path, names: list[str], result: dict, started: float, done: bool = False) -> None:
+    """Esiti del giro per `ci_report.py mac-summary`. Un errore di scrittura non ferma il download."""
+    doc = {"names": names, "results": result, "seconds": time.monotonic() - started, "done": done,
+           "deadline": any((r["error"] or "").startswith(DEADLINE_ERROR) for r in result.values())}
+    try:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(doc), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as e:
+        log.warning("Esiti per il riepilogo non scritti: %s", type(e).__name__)
 
 
 def _read_ok(path: Path) -> dict | None:
@@ -308,7 +327,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--horizon-days", type=int, default=60)
     p.add_argument("--source-budget", type=float, default=SOURCE_BUDGET)
     p.add_argument("--state", type=Path, help="cartella dove il Mac ricorda l'ultimo download riuscito (controllo delle pagine sparite, #70)")
+    p.add_argument("--report", type=Path, help="file con gli esiti del giro, per il riepilogo del workflow")
     args = p.parse_args(argv)
+    started = time.monotonic()
     sys.stdout.reconfigure(encoding="utf-8")
     httpfetch.DEFAULT_GATE = NetGate(ip_interval=run.IP_INTERVAL, subnet_concurrency=run.SUBNET_CONCURRENCY)
     logsafe.setup()
@@ -320,15 +341,22 @@ def main(argv: list[str] | None = None) -> int:
     log.info("Elenco del Mac: %d fonti (%d da subnet intere: %s)", len(names), len(names) - len(read_list(args.list)),
              ", ".join(read_nets(args.list)) or "nessuna")
     now = datetime.now(timezone.utc)
+
+    def report(result: dict, done: bool = False) -> None:
+        if args.report:
+            _write_report(args.report, names, result, started, done)
+
     timeout = httpx.Timeout(30, connect=run.CONNECT_TIMEOUT)
     with httpx.Client(headers={"User-Agent": run.USER_AGENT}, timeout=timeout, follow_redirects=True) as client:
-        result = download(names, args.out, client, now, args.horizon_days, args.source_budget or None, network.subnet, DEADLINE)
+        result = download(names, args.out, client, now, args.horizon_days, args.source_budget or None, network.subnet, DEADLINE, report)
+        report(result)
         if args.state:
             try:
                 check_gone(args.out, args.state, names, client, now)
                 save_state(args.out, args.state, names)
             except Exception:  # il controllo è un di più: non deve far fallire un download riuscito
                 log.exception("Controllo delle pagine sparite saltato")
+    report(result, done=True)
     ok = [n for n, r in result.items() if not r["error"]]
     log.info("Scaricate %d fonti su %d, %d eventi grezzi", len(ok), len(result), sum(r["events"] for r in result.values()))
     # Riuscire per metà non è un errore del job (le altre fonti restano valide); nessuna fonte riuscita sì.
