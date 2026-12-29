@@ -73,7 +73,9 @@ jobs:
     outputs:
       go: ${{ steps.check.outputs.go }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -90,8 +92,10 @@ jobs:
       include: ${{ steps.matrix.outputs.include }}
       geocode: ${{ steps.matrix.outputs.geocode }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
@@ -104,7 +108,7 @@ jobs:
       # Regioni con almeno una fonte attiva e quote per job: le soglie giornaliere si dividono tra i job.
       # Ogni regione si riconcilia con Firestore in un giorno fisso della settimana (ci_report.reconcile_days).
       # Eventi per regione dell'ultimo import (scritti dal job cleanup): fissano il minimo di letture e il tetto di scritture di ogni job.
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: tools/importer/sizes.json
           key: importer-sizes-${{ github.run_id }}
@@ -127,7 +131,7 @@ jobs:
     steps:
       # Cache per regione: meno richieste a Nominatim e ai siti dei Comuni (le pagine invariate rispondono 304).
       # Stessi percorsi dei passi che salvano, in fondo a `import`.
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             tools/importer/geocache.json
@@ -136,7 +140,7 @@ jobs:
             tools/importer/manifests
           key: importer-${{ matrix.region }}-${{ github.run_id }}
           restore-keys: importer-${{ matrix.region }}-
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: tools/importer/health.json
           key: importer-health-${{ matrix.region }}-${{ github.run_id }}
@@ -144,7 +148,7 @@ jobs:
       # Segnaposto: l'artifact esiste anche senza cache precedente (senza checkout la cartella va creata).
       - run: mkdir -p tools/importer && touch tools/importer/segnaposto
         working-directory: .
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: stato-${{ matrix.region }}
           path: |
@@ -183,14 +187,16 @@ jobs:
       # log in tempo reale: senza, lo stdout è bufferizzato e i tempi per fonte compaiono solo a fine job
       PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
       - run: |
           pip install --require-hashes --only-binary=:all: -r requirements.txt
       # Stato della regione preparato dal job `stato`: si copiano solo questi percorsi. Senza artifact si parte a freddo e non si salva.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         id: stato
         continue-on-error: true
         with:
@@ -245,14 +251,14 @@ jobs:
           ${{ (inputs.reconcile || matrix.reconcile) && '--reconcile' || '' }}
           ${IP_INTERVAL:+--ip-interval "$IP_INTERVAL"}
           ${MAC_DIR:+--fonti-mac "$MAC_DIR"}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !inputs.dry_run }}
         with:
           name: stats-${{ matrix.region }}
           path: tools/importer/stats-${{ matrix.region }}.json
           if-no-files-found: ignore
       # Eventi della regione per la sitemap (id, titolo in slug, città, fine) e righe delle città per le pagine taglio: il job cleanup li unisce, senza leggere i bundle (#20).
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !inputs.dry_run }}
         with:
           name: sitemap-${{ matrix.region }}
@@ -261,7 +267,7 @@ jobs:
       # Le cache si salvano solo dopo un import riuscito, con lo stato scaricato e mai nel dry-run (ticket #16).
       # NON aggiungere altri percorsi al primo elenco: la versione di una cache dipende dai percorsi, e con un elenco diverso
       # le cache già salvate (anche quelle di main) non si ripristinano più. I file nuovi vanno in un passo a parte.
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ !inputs.dry_run && steps.stato.outcome == 'success' }}
         with:
           path: |
@@ -271,7 +277,7 @@ jobs:
             tools/importer/manifests
           key: importer-${{ matrix.region }}-${{ github.run_id }}
       # Salute delle fonti (lastOkAt, interruzioni): cache a parte, così la cache sopra resta compatibile con quelle già salvate.
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ !inputs.dry_run && steps.stato.outcome == 'success' }}
         with:
           path: tools/importer/health.json
@@ -284,17 +290,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: tools/importer/sizes.json
           key: importer-sizes-${{ github.run_id }}
           restore-keys: importer-sizes-
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: tools/importer/sitemap-parts
           key: importer-sitemap-parts-${{ github.run_id }}
           restore-keys: importer-sitemap-parts-
-      - uses: actions/cache/restore@v5
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: tools/importer/calo.json
           key: importer-calo-${{ github.run_id }}
@@ -302,7 +308,7 @@ jobs:
       # Segnaposto: l'artifact esiste anche senza cache precedente (senza checkout la cartella va creata).
       - run: mkdir -p tools/importer && touch tools/importer/segnaposto
         working-directory: .
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: stato-pulizia
           path: |
@@ -324,14 +330,16 @@ jobs:
       drop: ${{ steps.calo.outputs.drop }}
       report: ${{ steps.calo.outputs.report }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
       - run: |
           pip install --require-hashes --only-binary=:all: -r requirements.txt
       # sizes.json, calo.json e le parti della sitemap, preparati dal job `stato-pulizia`: si copiano solo questi percorsi.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         id: stato
         continue-on-error: true
         with:
@@ -345,7 +353,7 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: python cleanup.py --stats-out cleanup.json ${{ (inputs.cleanup_limits || vars.CLEANUP_LIMITS == 'true') && '--delete-limits' || '' }}
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: stats-*
           path: tools/importer/stats  # i run girano in tools/importer, download-artifact parte dalla radice
@@ -357,7 +365,7 @@ jobs:
       # Sitemap (#20): le parti delle regioni appena importate sostituiscono quelle della cache (le altre restano), poi un solo
       # job scrive i documenti bundles/sm_* se sono cambiati. Una lettura per la copertura e una per documento: ~10 letture.
       # Senza parti nuove (import falliti) il passo non scrive nulla.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         continue-on-error: true  # nessuna regione importata: valgono le parti della cache
         with:
           pattern: sitemap-*
@@ -374,17 +382,17 @@ jobs:
       - name: Controllo del calo di eventi
         id: calo
         run: python ci_report.py check-drop stats calo.json
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ steps.stato.outcome == 'success' }}
         with:
           path: tools/importer/sizes.json
           key: importer-sizes-${{ github.run_id }}
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ steps.stato.outcome == 'success' }}
         with:
           path: tools/importer/sitemap-parts
           key: importer-sitemap-parts-${{ github.run_id }}
-      - uses: actions/cache/save@v5
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ steps.stato.outcome == 'success' }}
         with:
           path: tools/importer/calo.json
