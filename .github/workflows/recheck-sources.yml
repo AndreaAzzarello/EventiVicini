@@ -11,11 +11,12 @@ name: Ricontrollo fonti
 # Ramo proprio (bot/ricontrollo-mac), così i due giri non si chiudono né sovrascrivono le PR.
 # Sul Mac (runner self-hosted) non arriva nessun segreto, e nessun trigger da pull request: solo schedule e avvio manuale da main.
 #
-# Due job, perché il confine di sicurezza tra codice di terzi e PAT è il runner, non lo step:
-# - recheck: pip, activate.py, pytest, tabella. Codice di terzi e HTML dei siti comunali. Mai il PAT (tranne la
-#   Verifica iniziale, che gira prima di qualunque codice di terzi). Consegna il commit come bundle git (artifact).
-# - pubblica: runner nuovo, nessun Python, nessun codice del repo. Controlla che il commit tocchi solo CSV e tabella,
-#   poi usa il PAT per push del ramo, PR, attesa dei check e auto-merge.
+# Job separati, perché il confine di sicurezza tra codice di terzi e PAT è il runner, non lo step:
+# - verifica: prova il PAT, senza checkout.
+# - recheck: pip, activate.py, pytest, tabella. Codice di terzi e HTML dei siti comunali. Mai il PAT. Consegna il
+#   commit come bundle git (artifact).
+# - pubblica: runner nuovo. Controlla che il commit modifichi solo CSV e tabella, poi usa il PAT per push del ramo, PR,
+#   attesa dei check e auto-merge.
 # Token (privilegio minimo):
 # - GITHUB_TOKEN: sola lettura (checkout, elenco delle PR, check-run). Non scrive e non avvia altri workflow.
 # - RECHECK_PAT (fine-grained, solo questo repo, Contents e Pull requests in lettura e scrittura, dura un anno):
@@ -55,8 +56,37 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  # Si fallisce subito (non dopo 2 ore di ricontrollo) se la pubblicazione non può riuscire. Job a sé, senza checkout.
+  # In dry_run lo step è saltato e il job riesce.
+  verifica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Verifica di RECHECK_PAT
+        if: ${{ !inputs.dry_run }}
+        env:
+          HAS_PAT: ${{ secrets.RECHECK_PAT != '' }}
+          GH_TOKEN: ${{ secrets.RECHECK_PAT }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "::error title=Ricontrollo::lanciato da '${GITHUB_REF_NAME}': la PR parte solo da main (usa dry_run per provare un altro ramo)"
+            exit 1
+          fi
+          if [ "$HAS_PAT" != "true" ]; then
+            echo "::error title=Ricontrollo::il segreto RECHECK_PAT manca: crealo con gh secret set RECHECK_PAT"
+            exit 1
+          fi
+          # Prova solo che il token è valido e vede il repo; il permesso di scrittura lo prova il push nel job pubblica.
+          if ! gh api "repos/${GITHUB_REPOSITORY}" --jq '.full_name' > /dev/null 2>&1; then
+            echo "::error title=Ricontrollo::RECHECK_PAT scaduto, revocato o non valido: rinnovalo con gh secret set RECHECK_PAT (docs/importer.md)"
+            exit 1
+          fi
+
   # Runner self-hosted: nessun segreto, nessuna credenziale nel checkout. Solo main.
   mac:
+    needs: verifica
     if: ${{ github.repository == 'AndreaAzzarello/EventiVicini' && github.ref == 'refs/heads/main' && (github.event.schedule == '0 10 * * 3' || inputs.mac) }}
     runs-on: [self-hosted, macOS, ARM64, mac-eventi]
     timeout-minutes: 120
@@ -96,9 +126,9 @@ jobs:
           if-no-files-found: error
 
   recheck:
-    needs: mac
+    needs: [verifica, mac]
     # La domenica `mac` è saltato e si va avanti; se il Mac era richiesto e non è riuscito ci si ferma.
-    if: ${{ !cancelled() && (needs.mac.result == 'success' || (needs.mac.result == 'skipped' && github.event.schedule != '0 10 * * 3' && !inputs.mac)) }}
+    if: ${{ !cancelled() && needs.verifica.result == 'success' && (needs.mac.result == 'success' || (needs.mac.result == 'skipped' && github.event.schedule != '0 10 * * 3' && !inputs.mac)) }}
     runs-on: ubuntu-latest
     # Stima: ~1.000 comuni respinti, 12 in parallelo a 1 richiesta/s per sito, 1-2 ore. Limite GitHub: 6 ore.
     timeout-minutes: 240
@@ -117,29 +147,6 @@ jobs:
         with:
           fetch-depth: 0 # serve la storia per il rebase su origin/main
           persist-credentials: false # nessuna credenziale in .git/config
-
-      # Si fallisce subito (non dopo 2 ore di ricontrollo) se la pubblicazione non può riuscire.
-      # Unico step di questo job con il PAT: gira prima di qualunque codice di terzi (pip, activate.py).
-      - name: Verifica di RECHECK_PAT
-        if: ${{ !inputs.dry_run }}
-        env:
-          HAS_PAT: ${{ secrets.RECHECK_PAT != '' }}
-          GH_TOKEN: ${{ secrets.RECHECK_PAT }}
-        run: |
-          set -euo pipefail
-          if [ "${GITHUB_REF_NAME}" != "main" ]; then
-            echo "::error title=Ricontrollo::lanciato da '${GITHUB_REF_NAME}': la PR parte solo da main (usa dry_run per provare un altro ramo)"
-            exit 1
-          fi
-          if [ "$HAS_PAT" != "true" ]; then
-            echo "::error title=Ricontrollo::il segreto RECHECK_PAT manca: crealo con gh secret set RECHECK_PAT"
-            exit 1
-          fi
-          # Prova solo che il token è valido e vede il repo; il permesso di scrittura lo prova il push nel job pubblica.
-          if ! gh api "repos/${GITHUB_REPOSITORY}" --jq '.full_name' > /dev/null 2>&1; then
-            echo "::error title=Ricontrollo::RECHECK_PAT scaduto, revocato o non valido: rinnovalo con gh secret set RECHECK_PAT (docs/importer.md)"
-            exit 1
-          fi
 
       - uses: actions/setup-python@v6
         with:
@@ -251,7 +258,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Runner nuovo: nessun Python, nessun codice del repo. Il PAT sta solo qui.
+  # Runner nuovo: nessun codice di terzi. Il PAT di scrittura si usa solo qui.
   pubblica:
     needs: recheck
     # !cancelled(): senza, il job `mac` saltato (a monte di recheck) farebbe saltare anche questo.
@@ -290,14 +297,24 @@ jobs:
             echo "::error title=Ricontrollo::il commit non è esattamente uno sopra main (main si è mosso in modo inatteso): nessun push"
             exit 1
           fi
-          git checkout "$BRANCH"
-          while IFS= read -r f; do
-            if [[ "$f" =~ ^tools/importer/sources/[^/]+\.csv$ ]] || [ "$f" = "tools/importer/sources/mac-mini.txt" ] || [ "$f" = "web/src/lib/data/fonti-licenze.ts" ]; then
-              continue
-            fi
-            echo "::error title=Ricontrollo::il commit tocca un file non ammesso (${f}): nessun push"
+          # Diff dalla base comune con main e senza rinomini: solo modifiche a file esistenti, senza cambio di tipo.
+          # Il diff si calcola prima del ciclo: se git fallisce o non trova differenze ci si ferma.
+          diff=$(git -c core.quotepath=off diff --raw --no-renames "origin/main...${SHA}")
+          if [ -z "$diff" ]; then
+            echo "::error title=Ricontrollo::nessuna differenza con main: nessun push"
             exit 1
-          done < <(git -c core.quotepath=off diff --name-only "${SHA}^" "${SHA}")
+          fi
+          while IFS=$'\t' read -r meta f; do
+            read -r old new _ _ st <<< "$meta"
+            if [ "$old" = ":100644" ] && [ "$new" = "100644" ] && [ "$st" = "M" ]; then
+              if [[ "$f" =~ ^tools/importer/sources/[^/]+\.csv$ ]] || [ "$f" = "tools/importer/sources/mac-mini.txt" ] || [ "$f" = "web/src/lib/data/fonti-licenze.ts" ]; then
+                continue
+              fi
+            fi
+            echo "::error title=Ricontrollo::il commit tocca un file non ammesso (${st} ${f}): nessun push"
+            exit 1
+          done <<< "$diff"
+          git checkout "$BRANCH"
 
       - name: Pubblica ramo e PR
         id: publish

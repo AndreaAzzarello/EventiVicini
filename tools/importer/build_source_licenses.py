@@ -8,7 +8,7 @@ licenza non è nota il sito non scrive nulla. Dopo ogni cambio di `stato` o `lic
 test_source_licenses.py e fonti-licenze.test.ts falliscono se il file è rimasto indietro.
 È un modulo TypeScript e non un JSON perché i test e2e di Playwright caricano event.ts con Node, che rifiuta un import
 JSON senza attributo. Formato: un solo oggetto {"CC-BY-4.0": [host…], "CC-BY-3.0": [host…]} (sintassi JSON valida) tra
-`= ` e `;`, host in minuscolo senza "www.", ordinati: lo estrae read_table().
+`= ` e `;`, host in minuscolo senza "www.", ordinati.
 """
 
 from __future__ import annotations
@@ -47,12 +47,9 @@ def licenses_by_host(sources: Path = SOURCES) -> dict[str, list[str]]:
     return {lic: sorted(hosts) for lic, hosts in found.items()}
 
 
-def read_table(path: Path = OUT) -> dict[str, list[str]]:
-    """La tabella scritta nel modulo TypeScript: l'oggetto tra `= ` e il `;` finale è JSON valido."""
-    text = path.read_text(encoding="utf-8")
-    start = text.index("= {") + 2
-    end = text.rindex("};") + 1
-    return json.loads(text[start:end])
+def render(table: dict[str, list[str]]) -> str:
+    """Il contenuto intero del modulo TypeScript."""
+    return HEADER + json.dumps(table, ensure_ascii=False, indent=0) + ";\n"
 
 
 def main() -> None:
@@ -60,7 +57,7 @@ def main() -> None:
     clash = set(table["CC-BY-4.0"]) & set(table["CC-BY-3.0"])
     if clash:  # un host non può avere due licenze: meglio fermarsi che scegliere
         raise SystemExit(f"host con due licenze diverse: {sorted(clash)}")
-    OUT.write_text(HEADER + json.dumps(table, ensure_ascii=False, indent=0) + ";\n", encoding="utf-8", newline="\n")
+    OUT.write_text(render(table), encoding="utf-8", newline="\n")
     print(f"{OUT}: " + ", ".join(f"{lic} {len(h)} host" for lic, h in table.items()))
 
 
