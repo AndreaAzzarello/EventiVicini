@@ -250,9 +250,11 @@ python detect_cms.py --regione lombardia --regione veneto   # solo queste region
 
 Usa la cache HTTP (`.httpcache`, risposte 304) e, a fine giro, riprova una volta i siti `irraggiungibili`.
 
-Fonti del registro: solo licenza dei contenuti CC0 o CC-BY, senza NC, ND, SA né clausole che limitano il riuso (anche «senza fini di lucro»). Le fonti con API propria seguono i termini della loro sezione. Mai testate giornalistiche o siti commerciali.
+Fonti del registro: solo licenza dei contenuti CC0 o CC-BY, senza NC, ND, SA né clausole che limitano il riuso (anche «senza fini di lucro»). Le fonti con API propria seguono i termini della loro sezione. Mai testate giornalistiche o siti commerciali. Unica eccezione alla clausola non commerciale: l'autorizzazione scritta del Comune.
 
-**Clausole non commerciali (#163):** le 82 fonti con la clausola su tutti i contenuti sono sospese. Restano attive 47 fonti con la clausola nel paragrafo dei file scaricabili (45, modello MEM) o solo su quei file (2). Modena, Mirandola, Formigine e Sassuolo sono state sospese (#127) perché le note legali non dichiarano alcuna licenza CC sui contenuti e limitano il riuso ai fini non di lucro; Modena e Mirandola hanno anche una frase di riuso ex art. 7 D.Lgs. 33/2013, in contrasto e senza licenza.
+**Autorizzazioni scritte** (`tools/importer/autorizzazioni.csv`): per aggiungerne una, una riga `codice_istat;comune;licenza;data;canale;immagini` (repo pubblico: niente persone, email o testo del messaggio; `immagini` = `si` solo se l'autorizzazione le cita). Poi `activate.py --riprendi <istat>` se è `sospeso` (se la nota ha `conflitto`, anche `licenses.py --comune "Nome" --out reports/licenze_nome.md`) e `activate.py --istat <istat>`.
+
+**Clausole non commerciali (#163):** le 82 fonti con la clausola su tutti i contenuti sono sospese, salvo quelle poi autorizzate per iscritto (`autorizzazioni.csv`). Restano attive 47 fonti con la clausola nel paragrafo dei file scaricabili (45, modello MEM) o solo su quei file (2). Modena, Mirandola, Formigine e Sassuolo sono state sospese (#127) perché le note legali non dichiarano alcuna licenza CC sui contenuti e limitano il riuso ai fini non di lucro; Modena e Mirandola hanno anche una frase di riuso ex art. 7 D.Lgs. 33/2013, in contrasto e senza licenza.
 
 ### Comuni per la ricerca: `build_comuni.py`
 Genera `web/src/lib/data/comuni.json` (tutti i comuni: nome, nome nell'altra lingua, sigla, centro, popolazione, slug degli omonimi con la sigla). Elenco e nomi bilingui da ISTAT (CC BY 4.0); coordinate e popolazione da Wikidata (CC0, una query SPARQL), uniti per codice ISTAT e, dove i codici non coincidono (Sardegna dopo la riforma), per nome. `python build_comuni.py` usa la cache in `.httpcache/`, `--refresh` riscarica. Il test (`tests/test_build_comuni.py`) verifica il numero di comuni, gli slug unici e che ogni centro cada nel riquadro della sua provincia (per la Sardegna, in quello dell'isola). Il sito carica il file solo al primo uso della barra di ricerca.
@@ -275,9 +277,9 @@ Regola approvata, applicata a tutte le righe `da_verificare` e `candidato` (mai 
 - b) `licenses.py` ha trovato la licenza dei **contenuti** (formula AGID sulle note legali): CC0 o CC-BY, senza NC, ND, SA, "esclusiva proprietà" o "tutti i diritti riservati";
 - c) il `robots.txt` permette i percorsi usati (colonna `robots_ok` e controllo di `licenses.py`);
 - d) il dry-run del comune produce almeno 1 evento futuro valido: titolo, date e coordinate dentro la provincia (se la fonte non dà le coordinate vale il centro del comune, una richiesta a Nominatim per comune);
-- e) la pagina legale citata nelle note, riletta in quel momento (solo per chi ha passato a–d), contiene ancora la licenza aperta e nessuna clausola restrittiva o non commerciale. Robots.txt, 1 richiesta al secondo per host e per IP.
+- e) la pagina legale citata nelle note, riletta in quel momento (solo per chi ha passato a–d), contiene ancora la licenza aperta e nessuna clausola restrittiva o non commerciale. Robots.txt, 1 richiesta al secondo per host e per IP. La clausola non commerciale non conta per i comuni in `autorizzazioni.csv`.
 
-Se la condizione e) fallisce, il motivo in `note` è `clausola non commerciale nelle note legali (pagina)`, `clausola restrittiva nelle note legali (pagina)` oppure `note legali non verificabili (motivo: pagina)` (errore, robots.txt, rimando ad altro host, licenza non più presente o diversa da CC0/CC-BY, o la pagina è la home del sito). Le righe non verificabili si riprovano a ogni ricontrollo settimanale. Qualunque clausola blocca, anche quella sui soli file scaricabili (#163): il codice guarda una frase alla volta e non distingue, quindi quei casi si valutano e si attivano a mano (`Select-String -Path sources\*.csv -Pattern "clausola non commerciale nelle note legali"`). Limiti: le clausole non commerciali si riconoscono solo in italiano e si legge solo la pagina citata nella nota.
+Se la condizione e) fallisce, il motivo in `note` è `clausola non commerciale nelle note legali (pagina)`, `clausola restrittiva nelle note legali (pagina)` oppure `note legali non verificabili (motivo: pagina)` (errore, robots.txt, rimando ad altro host, licenza non più presente o diversa da CC0/CC-BY, o la pagina è la home del sito). Le righe non verificabili si riprovano a ogni ricontrollo settimanale. Qualunque clausola blocca (salvo autorizzazione scritta), anche quella sui soli file scaricabili (#163): il codice guarda una frase alla volta e non distingue, quindi quei casi si valutano e si attivano a mano (`Select-String -Path sources\*.csv -Pattern "clausola non commerciale nelle note legali"`). Limiti: le clausole non commerciali si riconoscono solo in italiano e si legge solo la pagina citata nella nota.
 
 Le altre restano `da_verificare` con il motivo all'inizio della colonna `note` (`attivazione: …`). Ordine dei comandi per una regione nuova:
 
@@ -341,7 +343,7 @@ Il workflow passa `--salta-subnet-mac`: le righe il cui sito sta in una subnet `
 
 ### Attivare una fonte a mano
 
-1. Verifica a mano la pagina eventi, le note legali e il `robots.txt`: licenza CC0 o CC-BY sui contenuti e nessuna clausola non commerciale, altrimenti la fonte non si attiva, nemmeno a mano.
+1. Verifica a mano la pagina eventi, le note legali e il `robots.txt`: licenza CC0 o CC-BY sui contenuti e nessuna clausola non commerciale, altrimenti la fonte non si attiva, nemmeno a mano (salvo autorizzazione scritta del Comune, vedi sopra).
 2. Controlla che il CMS sia `plone`, `wordpress-dci` o `design_comuni_html`. L'importer legge solo i CMS con un adapter: una riga con un altro CMS viene saltata con un avviso.
 3. Nel CSV imposta `stato` a `attivo` e compila le note con la verifica fatta.
 4. Prova con `python run.py --dry-run --source <slug>`. Lo slug è il nome del comune in minuscolo con trattini (es. `modena`).
