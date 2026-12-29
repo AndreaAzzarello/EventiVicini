@@ -40,12 +40,14 @@ from geocode import Geocoder
 from liveness import LiveChecker, read_mac_results
 from netcluster import NetGate, interleave
 from meter import BudgetExceeded, SourceMeter
-from mapping import ROME, clean_images, content_hash, dedupe_key, html_to_text, is_long_running, one_line
-from registry import USER_AGENT, host_key, read_rows
+from mapping import IMAGE_FIELDS, ROME, clean_images, content_hash, dedupe_key, html_to_text, is_long_running, one_line
+from registry import USER_AGENT, host_key, read_authorizations, read_rows
 from relevance import exclusion_reason
 
 HERE = Path(__file__).parent
 WORKERS = 4  # fonti scaricate in parallelo
+#: fonti la cui autorizzazione scritta non comprende le immagini (autorizzazioni.csv)
+NO_IMAGES = {slugify(a["comune"]) for a in read_authorizations().values() if a["immagini"] != "si"}
 METER = SourceMeter()
 # 5 s tagliava host che col vecchio timeout di 30 s funzionavano (dry-run del 3/11: Veroli, Casorate Sempione...); i morti ora costano 15 s, una volta
 CONNECT_TIMEOUT = 15
@@ -445,6 +447,8 @@ def finish_event(ev: dict, source: Adapter, geocoder: Geocoder) -> int | None:
     enrich(ev, ev.pop("_place", None) or place_of(geocoder, ev, source), fallback_place(source))
     use_italian_name(ev)
     clean_texts(ev)
+    if getattr(source, "name", "") in NO_IMAGES:
+        ev.update({k: "" for k in IMAGE_FIELDS if k in ev})
     http_fixed = clean_images(ev)
     if is_long_running(ev):
         ev["longRunning"] = True

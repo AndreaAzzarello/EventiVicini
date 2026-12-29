@@ -8,6 +8,7 @@
      (se la fonte non dà le coordinate vale il centro del comune, geocodificato una volta e tenuto in cache);
   e) la pagina legale citata nelle note, riletta ora (solo per chi ha passato a–d), ha ancora la licenza aperta e
      nessuna clausola restrittiva o non commerciale. Se non si può verificare, o è la home, la riga non si attiva.
+     Unica eccezione: la clausola non commerciale dei comuni in autorizzazioni.csv (autorizzazione scritta).
 
 Tutte le altre restano "da_verificare" con il motivo in `note` ("attivazione: …"). Le righe "manuale", "escluso",
 "sospeso" e quelle già "attivo" non si toccano; fanno eccezione solo i comandi per nome: --declassa (attivo →
@@ -46,7 +47,7 @@ from geo import PROVINCES, in_viewbox, slugify
 from geocode import Geocoder
 from licenses import check_clause, note_url
 from netcluster import NetGate, Network, interleave
-from registry import USER_AGENT, base_url, read_rows, write_rows
+from registry import USER_AGENT, base_url, read_authorizations, read_rows, write_rows
 from scarica import LIST_FILE, MAC_MAX_MIN, MAC_SECONDS, add_names, read_nets, resolved_list
 
 log = logging.getLogger("importer")
@@ -105,9 +106,9 @@ def legal_reason(a: dict) -> str | None:
     p = urlsplit(page)
     if a["url"] and not p.query and HOME_PATH.fullmatch(p.path):
         return f"{UNVERIFIED} (la pagina è la home: {page})"
-    if a["esito"] == "presente":
+    if a["esito"] == "presente" and a["id"] not in read_authorizations():
         return f"clausola non commerciale nelle note legali ({page})"
-    if a["esito"] != "assente":  # prima di «restrittiva»: una pagina di errore con «diritti riservati» si riprova
+    if a["esito"] not in ("assente", "presente"):  # prima di «restrittiva»: una pagina di errore con «diritti riservati» si riprova
         return f"{UNVERIFIED} ({a['motivo']}: {page})"
     if a["restrittiva"]:
         return f"clausola restrittiva nelle note legali ({page})"

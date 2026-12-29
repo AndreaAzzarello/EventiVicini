@@ -31,7 +31,7 @@ from detect_cms import is_open, is_restrictive, license_of, links_of
 from fetch import CACHE_DIR, RETRY_STATUS, Blocked, Fetcher, RobotsUnknown
 from geo import slugify
 from netcluster import NetGate, interleave
-from registry import PROTECTED, USER_AGENT, base_url, host_key, read_rows, write_rows
+from registry import PROTECTED, USER_AGENT, base_url, host_key, read_authorizations, read_rows, write_rows
 
 EXTRA = {"modena", "formigine", "sassuolo", "mirandola"}
 REPORT = Path(__file__).parent / "reports" / "licenze_er.md"
@@ -112,15 +112,15 @@ def non_commercial(sentence: str) -> bool:
     return bool(NON_COMMERCIAL.search(s) and REUSE.search(s))
 
 
-def restrictive_clause(html: str) -> bool:
+def restrictive_clause(html: str, nc: bool = True) -> bool:
     """True se la pagina limita il riuso dei contenuti. "Tutti i diritti riservati" è accettato solo se la stessa frase o
     la precedente lo riferisce esplicitamente a loghi, stemmi, marchi o elementi grafici ("I loghi … sono di proprietà
     del Comune. Tutti i diritti riservati."); la licenza aperta sui contenuti è verificata a parte (classify, recommend).
-    È una restrizione anche il riuso limitato ai fini non di lucro (non_commercial)."""
+    È una restrizione anche il riuso limitato ai fini non di lucro (non_commercial); nc=False la ignora (autorizzazione scritta del Comune)."""
     if ALWAYS_RESTRICTIVE.search(html):
         return True
     ss = sentences(html)
-    if any(non_commercial(s) for s in ss):
+    if nc and any(non_commercial(s) for s in ss):
         return True
     return any(RIGHTS_RESERVED.search(s) and not BRAND_WORDS.search(" ".join(ss[max(0, i - 1):i + 1])) for i, s in enumerate(ss))
 
@@ -198,7 +198,8 @@ def analyze(f: Fetcher, r: dict) -> dict:
             pages.append((str(resp.url), resp.text))
     found = []
     # clausola restrittiva sulla stessa pagina della licenza aperta: l'automatismo non può decidere
-    res["conflitto"] = any(restrictive_clause(html) for _, html in pages[1:])
+    nc = r["codice_istat"] not in read_authorizations()
+    res["conflitto"] = any(restrictive_clause(html, nc) for _, html in pages[1:])
     for url, html in pages:
         if s := best_sentence(html):
             found.append((0 if re.search(r"creative\s*commons|creativecommons|\bcc[\s-]*by", s, re.I) else 1, url != base + "/", url, s))
@@ -289,12 +290,12 @@ def check_clause(f: Fetcher, r: dict) -> dict:
             return res | {"motivo": f"HTTP {page.status_code}", "riprova": page.status_code in RETRY_STATUS}
         ss = sentences(page.text)
         res["pagina"] = final
-        res["restrittiva"] = restrictive_clause(page.text)  # anche "diritti riservati": serve ad activate.py
+        res["restrittiva"] = restrictive_clause(page.text, nc=False)  # esclusiva proprietà / diritti riservati: serve ad activate.py
         res["dubbie"] = [cut(s, *m.span()) for s in ss if (m := MONEY.search(s)) and REUSE.search(s) and not non_commercial(s)][:5]
+        res["licenza"] = license_of(best_sentence(page.text))
         if s := next((s for s in ss if non_commercial(s)), ""):
             m = NON_COMMERCIAL.search(s)
             return res | {"esito": "presente", "frase": cut(s, *(m.span() if m else (0, 0)))}
-        res["licenza"] = license_of(best_sentence(page.text))
         if is_open(res["licenza"]):
             return res | {"esito": "assente"}
         return res | {"motivo": "nella pagina non c'è la licenza aperta"}
@@ -321,7 +322,9 @@ def read_state(path: Path) -> dict[str, dict]:
 
 def render_clauses(rows: list[dict], state: dict[str, dict]) -> str:
     done = [(r, state[source_key(r)]) for r in rows if state.get(source_key(r), {}).get("url") == note_url(r)]
-    by = {k: [(r, a) for r, a in done if a["esito"] == k] for k in ("presente", "non verificabile", "assente")}
+    auth = read_authorizations()
+    kind = lambda r, a: "autorizzate" if a["esito"] == "presente" and r["codice_istat"] in auth else a["esito"]  # noqa: E731
+    by = {k: [(r, a) for r, a in done if kind(r, a) == k] for k in ("presente", "autorizzate", "non verificabile", "assente")}
     cell = lambda x: x.replace("|", "\\|")  # noqa: E731
     name = lambda r: f"{r['comune']} ({r['provincia']})"  # noqa: E731
     out = ["# Fonti attive: clausola non commerciale nella pagina della licenza", "",
@@ -331,6 +334,8 @@ def render_clauses(rows: list[dict], state: dict[str, dict]) -> str:
     out += [f"- {k.capitalize()}: {len(v)}" for k, v in by.items()]
     out += ["", "## Presente", "", "| comune | frase | pagina |", "|---|---|---|"]
     out += [f"| {cell(name(r))} | «{cell(a['frase'])}» | {cell(a['pagina'])} |" for r, a in by["presente"]]
+    out += ["", "## Autorizzate", "", "Clausola presente, superata dall'autorizzazione scritta del Comune (autorizzazioni.csv).", "",
+            ", ".join(name(r) for r, _ in by["autorizzate"])]
     out += ["", "## Non verificabile", "", "| comune | motivo | pagina |", "|---|---|---|"]
     out += [f"| {cell(name(r))} | {cell(a['motivo'])} | {cell(a['pagina'])} |" for r, a in by["non verificabile"]]
     out += ["", "## Assente", "", ", ".join(name(r) for r, _ in by["assente"])]

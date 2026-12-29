@@ -17,6 +17,7 @@ from geo import slugify
 USER_AGENT = "EventiVicini-importer/1.0 (+https://github.com/AndreaAzzarello/EventiVicini)"
 SOURCES_DIR = Path(__file__).parent / "sources"
 ALT_SITES = Path(__file__).parent / "siti_alternativi.csv"  # fuori da sources/: read_rows() legge ogni *.csv di quella cartella
+AUTHORIZATIONS = Path(__file__).parent / "autorizzazioni.csv"  # fuori da sources/, come sopra
 COLUMNS = ["regione", "provincia", "comune", "codice_istat", "sito", "url_eventi", "cms", "fornitore", "stato",
            "licenza", "robots_ok", "note", "comune_alt"]  # comune_alt: nome nell'altra lingua ufficiale (Bozen, Aoste)
 PROTECTED = {"manuale", "attivo", "sospeso"}  # righe che gli script automatici non modificano
@@ -77,6 +78,17 @@ def read_alt_sites(path: Path = ALT_SITES) -> dict[str, str]:
     with open(path, encoding="utf-8-sig", newline="") as f:
         rows = csv.DictReader(f, delimiter=";")
         return {r["codice_istat"].strip(): sito for r in rows if r.get("codice_istat") and (sito := base_url(r.get("sito") or ""))}
+
+
+def read_authorizations(path: Path = AUTHORIZATIONS) -> dict[str, dict]:
+    """codice_istat → autorizzazione scritta del Comune (autorizzazioni.csv: codice_istat;comune;licenza;data;canale;immagini).
+
+    Scavalca solo la clausola non commerciale delle note legali; con immagini = no le immagini non si pubblicano. Il repo è
+    pubblico: niente nomi di persone, email o testo del messaggio."""
+    if not path.exists():
+        return {}
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        return {r["codice_istat"].strip(): r for r in csv.DictReader(f, delimiter=";")}
 
 
 def apply_alt_site(row: dict, sito: str, today: str) -> bool:
