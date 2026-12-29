@@ -98,3 +98,9 @@ export function reportFromSnap(id: string, d: Record<string, unknown>): Report {
 		createdAt: (d.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0
 	};
 }
+
+/** L'esito va comunicato a chi ha segnalato (DSA, art. 17): l'email è facoltativa, quindi non sempre c'è. */
+export const replyMailto = (email: string, title: string, remove: boolean, why: string) =>
+	`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('La tua segnalazione su Eventi Vicini')}&body=${encodeURIComponent(
+		`Ciao, abbiamo esaminato la tua segnalazione su “${title}”.\n\nEsito: ${remove ? 'evento rimosso' : 'segnalazione respinta'}.\nMotivo: ${why}\n\nSe non sei d’accordo rispondi a questa email: riesaminiamo la decisione.`
+	)}`;
