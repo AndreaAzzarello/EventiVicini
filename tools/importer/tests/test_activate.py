@@ -397,3 +397,122 @@ def test_attivazione_rilegge_le_note_legali(monkeypatch, tmp_path, capsys, dry):
         assert check(r) is None and activate.note_url(r) == f"https://{r['comune']}.it/note"  # resta rivalutabile
     assert [r["comune"] for r in select(rows, None, "nessun evento futuro valido")] == [
         "guasto", "vietata", "altrove", "allahome", "muta", "piede", "sharealike", "senzaeventi"]
+
+
+# --- ricontrollo dal Mac (#206) ---
+
+LONTANE = "attivazione: dry-run: fonte non raggiungibile (robots.txt non raggiungibile ( [ConnectTimeout])) | licenza[attivare]: x"
+NET = ["10.0.1.0/24"]
+RETE = Network({"in.it": "10.0.1.1", "out.it": "10.0.9.1"}.get)
+
+
+def mac_row(comune, motivo, sito="https://out.it", istat="4", **kw):
+    nota = f"attivazione: {motivo} | licenza[attivare]: x"
+    return row(comune=comune, codice_istat=istat, sito=sito, stato="da_verificare", note=nota, **kw)
+
+
+def test_il_mac_riprende_non_raggiungibili_subnet_e_marcate():
+    rows = [mac_row("muta", "dry-run: fonte non raggiungibile (robots.txt non raggiungibile ( [ReadTimeout]))"),
+            mac_row("ambigua", "dry-run: fonte non raggiungibile (pagina eventi non raggiungibile o vietata da robots.txt: u)"),
+            mac_row("subnet", "dry-run: nessun evento futuro valido", sito="https://in.it"),
+            mac_row("legale", "note legali non verificabili (HTTP 503: u)", sito="https://in.it"),
+            mac_row("cambiata", "dry-run: errore imprevisto (ValueError: x) (dal Mac)"),
+            mac_row("fuori", "dry-run: nessun evento futuro valido"),  # raggiungibile dal runner: resta al giro della domenica
+            mac_row("clausola", "clausola restrittiva nelle note legali (u)", sito="https://in.it"),
+            mac_row("403", "dry-run: fonte non raggiungibile (pagina eventi assente o non leggibile (HTTP 403): u)"),
+            mac_row("denied", "dry-run: fonte non raggiungibile (Client error '400 Bad request: request method denied' for url 'u')"),
+            mac_row("disallow", "dry-run: fonte non raggiungibile (robots.txt vieta la pagina eventi (Disallow): u) (dal Mac)"),
+            mac_row("vietata", "note legali non verificabili (vietata da robots.txt: u) (dal Mac)")]
+    rows += [row(comune=s, codice_istat="4", stato=s, note=LONTANE) for s in ("attivo", "sospeso", "escluso", "manuale")]
+    assert [r["comune"] for r in activate.select_mac(rows, NET, RETE, 0)] == ["muta", "ambigua", "subnet", "legale", "cambiata"]
+
+
+def test_i_blocchi_del_mac_coprono_tutto_in_quattro_settimane():
+    rows = [mac_row(f"c{i}", "dry-run: fonte non raggiungibile (x)", istat=f"{i:06}") for i in range(10)]
+    visti = [r["comune"] for w in range(100, 104) for r in activate.select_mac(rows, [], RETE, w)]
+    assert sorted(visti) == sorted(r["comune"] for r in rows)
+
+
+def test_una_marcata_resta_al_mac_e_non_al_giro_del_runner(monkeypatch):
+    rows = [mac_row("marcata", "dry-run: nessun evento futuro valido (dal Mac)"),
+            mac_row("libera", "dry-run: nessun evento futuro valido")]
+    visti = []
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "read_nets", lambda: [])
+    monkeypatch.setattr(activate, "NetGate", lambda: NetGate(Network(lambda h: None), ip_interval=0))
+    monkeypatch.setattr(activate, "fetch_events", lambda r, c, now: (visti.append(r["comune"]) or [], "dry-run: x"))
+    monkeypatch.setattr(activate, "Geocoder", lambda *a, **k: SimpleNamespace(save=lambda: None))
+    assert activate.main(["--tutte", "--only-reason", "nessun evento futuro valido", "--salta-subnet-mac", "--dry-run"]) == 0
+    assert visti == ["libera"]
+    with pytest.raises(SystemExit):
+        activate.main(["--tutte", "--dal-mac", "--salta-subnet-mac"])
+
+
+def test_il_tetto_del_mac_tiene_in_attesa_e_scrive_l_elenco(monkeypatch, tmp_path, capsys):
+    lista = tmp_path / "mac-mini.txt"
+    lista.write_text("# intestazione\nalfa\nzeta\n\n# subnet\nnet:10.0.1.0/24\n", encoding="utf-8")
+    nuove = [mac_row(c, "dry-run: fonte non raggiungibile (x)", sito=s, cms="design_comuni_html", url_eventi="https://x/e")
+             for c, s in (("beta", "https://out.it"), ("gamma", "https://in.it"), ("zeta2", "https://out.it"),
+                          ("doppia", "https://out.it"))]
+    for i, r in enumerate(nuove):
+        r["codice_istat"] = str(i)
+    rows = nuove + [row(comune="doppia", stato="attivo", cms="wordpress-dci", sito="https://altro.it")]
+    prima = dict(nuove[2])
+    monkeypatch.setattr(activate, "MAC_MAX_MIN", 1)  # 60 s: due design (25 s), la terza no
+    monkeypatch.setattr(activate, "LIST_FILE", lista)
+    monkeypatch.setattr(activate, "resolved_list", lambda **kw: [])
+    monkeypatch.setattr(activate, "read_nets", lambda: NET)
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "write_rows", lambda r: None)
+    monkeypatch.setattr(activate, "select_mac", lambda r, *a: r[:4])
+    monkeypatch.setattr(activate, "NetGate", lambda: NetGate(RETE, ip_interval=0))
+    monkeypatch.setattr(activate, "fetch_events", lambda *a: ([], None))
+    monkeypatch.setattr(activate, "judge", lambda *a: None)
+    monkeypatch.setattr(activate, "check_legal", lambda *a: {})
+    monkeypatch.setattr(activate, "Geocoder", lambda *a, **k: SimpleNamespace(save=lambda: None, lookup=lambda *a: None))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "s.md"))
+    assert activate.main(["--tutte", "--dal-mac"]) == 0
+    assert [r["stato"] for r in nuove] == ["attivo", "attivo", "da_verificare", "da_verificare"]  # beta, gamma, zeta2, doppia
+    assert nuove[2] == prima  # in attesa: riga invariata, il prossimo giro la riprende
+    summary = (tmp_path / "s.md").read_text(encoding="utf-8")
+    assert "Attivabili ma non attivate: 2." in summary and "zeta2 (in attesa" in summary and "stesso nome" in summary
+    assert "::warning" in capsys.readouterr().out
+    assert lista.read_text(encoding="utf-8") == "# intestazione\nalfa\nbeta\nzeta\n\n# subnet\nnet:10.0.1.0/24\n"  # gamma sta in net:
+    activate.add_names(["beta"], lista)
+    assert lista.read_text(encoding="utf-8").count("beta") == 1
+
+
+@pytest.mark.parametrize("dry", [False, True])
+def test_il_mac_marca_i_respinti_e_li_riprende(monkeypatch, tmp_path, dry):
+    rows = [mac_row("muta", "dry-run: fonte non raggiungibile (x)"), row(comune="viva", stato="attivo", codice_istat="4")]
+    prima = [dict(r) for r in rows]
+    scritte = []
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    monkeypatch.setattr(activate, "LIST_FILE", tmp_path / "mac-mini.txt")  # non esiste: se venisse scritto il test fallisce
+    monkeypatch.setattr(activate, "resolved_list", lambda **kw: [])
+    monkeypatch.setattr(activate, "read_nets", lambda: [])
+    monkeypatch.setattr(activate, "read_rows", lambda: rows)
+    monkeypatch.setattr(activate, "write_rows", lambda r: scritte.append(r))
+    monkeypatch.setattr(activate, "date", SimpleNamespace(today=lambda: date.fromordinal(7 * 100)))  # blocco 0
+    monkeypatch.setattr(activate, "NetGate", lambda: NetGate(RETE, ip_interval=0))
+    monkeypatch.setattr(activate, "fetch_events", lambda *a: ([], "dry-run: errore imprevisto (x)"))
+    monkeypatch.setattr(activate, "Geocoder", lambda *a, **k: SimpleNamespace(save=lambda: None))
+    assert activate.main(["--tutte", "--dal-mac"] + ["--dry-run"] * dry) == 0
+    assert not (tmp_path / "mac-mini.txt").exists() and rows[1] == prima[1]
+    if dry:
+        assert scritte == [] and rows == prima
+        return
+    assert rows[0]["note"].startswith("attivazione: dry-run: errore imprevisto (x) (dal Mac) | ")
+    assert activate.select_mac(rows, [], RETE, 100) == [rows[0]]
+
+
+def test_workflow_del_ricontrollo_dal_mac_senza_segreti():
+    wf = (Path(__file__).parents[3] / ".github" / "workflows" / "recheck-sources.yml").read_text(encoding="utf-8")
+    mac = wf.split("\n  mac:\n")[1].split("\n  recheck:\n")[0]
+    assert "runs-on: [self-hosted, macOS, ARM64, mac-eventi]" in mac and "github.ref == 'refs/heads/main'" in mac
+    assert "secrets." not in mac and "persist-credentials: false" in mac and "--dal-mac" in mac
+    assert "permissions:\n      contents: read\n    defaults:" in mac.replace("\r\n", "\n")
+    assert "pull_request:" not in wf and "pull_request_target" not in wf
+    assert wf.count("self-hosted, macOS") == 1
+    pubblica = wf.split("\n  pubblica:\n")[1]
+    assert "!cancelled() && needs.recheck.result == 'success'" in pubblica and "tools/importer/sources/mac-mini.txt" in pubblica

@@ -47,6 +47,11 @@ SOURCE_BUDGET = 180
 # Secondi per tutto il download: oltre, nessuna nuova richiesta e le fonti restanti vanno in errore. Sta sotto il timeout dello
 # step di scarica-fonti.yml, così il run finisce e l'artifact parte (#145).
 DEADLINE = 45 * 60
+# Tetto del giro in un giorno normale, in minuti: oltre, il ricontrollo dal Mac (activate.py --dal-mac, #206) non attiva altre
+# fonti. Sta ben sotto DEADLINE perché nei giorni lenti il giro dura più del doppio.
+MAC_MAX_MIN = 25
+# Secondi per fonte secondo il CMS, misurati sui giri del 27 e 28/12/2026. Un CMS sconosciuto vale come il più lento.
+MAC_SECONDS = {"design_comuni_html": 25, "wordpress-dci": 2, "plone": 27}
 LIVENESS_FILE = "_liveness.json"
 PENDING_FILE = "_pending.json"  # nello stato del Mac: eventi spariti da ricontrollare nei giorni dopo (non va nell'artifact)
 PENDING_MAX_DAYS = 14
@@ -74,6 +79,15 @@ def read_nets(path: Path = LIST_FILE) -> list[str]:
         if line.startswith(NET_PREFIX) and (net := line[len(NET_PREFIX):].strip()) and net not in nets:
             nets.append(net)
     return nets
+
+
+def add_names(names: list[str], path: Path = LIST_FILE) -> None:
+    """Aggiunge all'elenco i nomi che mancano, ognuno al suo posto in ordine alfabetico; commenti e righe `net:` restano."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    for name in sorted(set(names) - set(read_list(path))):
+        at = [i for i, line in enumerate(lines) if (s := line.split("#", 1)[0].strip()) and not s.startswith(NET_PREFIX)]
+        lines.insert(next((i for i in at if lines[i].strip() > name), at[-1] + 1 if at else len(lines)), name)
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 def expand(names: list[str], nets: list[str], sources: dict, network: Network | None = None,
