@@ -7,7 +7,14 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
+import fetch  # noqa: E402
 import logsafe  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _senza_dns(monkeypatch):
+    """Il controllo sugli indirizzi di fetch.py non interroga il DNS nei test."""
+    monkeypatch.setattr(fetch, "resolve", lambda host: [])
 
 
 @pytest.fixture(autouse=True)

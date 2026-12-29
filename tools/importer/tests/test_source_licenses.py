@@ -8,11 +8,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from build_source_licenses import host_of, licenses_by_host, read_table  # noqa: E402
+from build_source_licenses import OUT, host_of, licenses_by_host, render  # noqa: E402
 
 
 def test_il_file_del_web_coincide_con_i_csv():
-    assert read_table() == licenses_by_host()
+    assert OUT.read_text(encoding="utf-8") == render(licenses_by_host())  # tutto il file, non solo l'oggetto
 
 
 def test_ogni_host_ha_una_sola_licenza_e_nessuno_ha_www():

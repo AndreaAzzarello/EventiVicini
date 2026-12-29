@@ -34,7 +34,7 @@ jobs:
     outputs:
       go: ${{ steps.check.outputs.go }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - id: check
@@ -49,7 +49,7 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, mac-eventi]
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - name: Python 3.11 o più recente
@@ -58,14 +58,14 @@ jobs:
           [ -n "$PY" ] || { echo "::error::serve Python 3.11+ per l'utente runner-eventi (vedi #54: brew install python@3.12, poi aggiorna .path del runner)"; exit 1; }
           "$PY" --version
           "$PY" -m venv .venv
-          .venv/bin/pip install --quiet -r requirements.txt
+          .venv/bin/pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt
       - name: Scarica
         id: scarica
         timeout-minutes: 52 # rete di sicurezza oltre scarica.DEADLINE (45 min): scade lo step, non il job, e l'upload parte
         env:
           PYTHONUNBUFFERED: "1"
         run: .venv/bin/python scarica.py --list sources/mac-mini.txt --out fonti-mac --state "$HOME/.cache/scarica-fonti"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !cancelled() && steps.scarica.outcome != 'skipped' }} # anche se Scarica scade: quelli scritti valgono (nessuna fonte riuscita = cartella vuota, resta l'artifact di ieri)
         with:
           name: fonti-mac

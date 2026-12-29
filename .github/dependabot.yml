@@ -1,0 +1,10 @@
+# Aggiorna SHA e commento di versione delle azioni: una sola PR al mese.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      azioni:
+        patterns: ["*"]

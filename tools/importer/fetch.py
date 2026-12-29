@@ -4,8 +4,10 @@ cache HTTP su disco (ETag / Last-Modified). Condiviso da detect_cms, licenses e 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import logging
+import socket
 import threading
 import time
 from pathlib import Path
@@ -49,9 +51,33 @@ def robots_error(e: RobotsUnknown) -> httpx.HTTPError:
     return httpx.ConnectError(msg) if e.connect else httpx.HTTPError(msg)
 
 
+class NonPublicAddress(httpx.RequestError):
+    """L'host risolve a un indirizzo non pubblico (rete privata, loopback, link-local…)."""
+
+
+def resolve(host: str) -> list[str]:
+    """Tutti gli indirizzi dell'host; [] se il DNS non risponde (l'errore lo darà la richiesta)."""
+    try:
+        return [a[4][0] for a in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)]
+    except (OSError, UnicodeError):
+        return []
+
+
+def public_only(request: httpx.Request) -> None:
+    """Hook di httpx: gira prima di ogni richiesta, rimandi compresi."""
+    host = request.url.host
+    for found in resolve(host):
+        ip = ipaddress.ip_address(found.split("%")[0])
+        if not (getattr(ip, "ipv4_mapped", None) or ip).is_global:
+            raise NonPublicAddress(f"indirizzo non pubblico per {host}", request=request)
+
+
 class Fetcher:
     def __init__(self, client: httpx.Client, min_interval: float = 1.0, cache_dir: Path | None = None,
                  retries: int = 3, backoff: float = 1.0, gate: NetGate | None = None):
+        hooks = client.event_hooks["request"]  # sul client: vale anche per chi lo usa senza passare da qui
+        if public_only not in hooks:
+            hooks.append(public_only)
         self.gate = gate if gate is not None else DEFAULT_GATE
         self.client, self.min_interval = client, min_interval
         self.cache_dir, self.retries, self.backoff = cache_dir, retries, backoff

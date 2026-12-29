@@ -3,7 +3,7 @@
 	import ErrorMessage from '$lib/components/ErrorMessage.svelte';
 	import { TZ, formatWhen } from '$lib/dates';
 	import { eventPath, type Event } from '$lib/event';
-	import { REASONS, REPORT_LIMITS, type Report } from '$lib/reports';
+	import { REASONS, REPORT_LIMITS, replyMailto, type Report } from '$lib/reports';
 	import { errorMessage } from '$lib/errors';
 	import { toast } from '$lib/toast.svelte';
 
@@ -51,12 +51,6 @@
 	}
 
 	const when = (ms: number) => (ms ? new Date(ms).toLocaleDateString('it-IT', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric' }) : '');
-
-	// L'esito va comunicato a chi ha segnalato (DSA, art. 17): l'email è facoltativa, quindi non sempre c'è.
-	const reply = (i: Item, remove: boolean, why: string) =>
-		`mailto:${i.email}?subject=${encodeURIComponent('La tua segnalazione su Eventi Vicini')}&body=${encodeURIComponent(
-			`Ciao, abbiamo esaminato la tua segnalazione su “${i.event?.title ?? i.eventId}”.\n\nEsito: ${remove ? 'evento rimosso' : 'segnalazione respinta'}.\nMotivo: ${why}\n\nSe non sei d’accordo rispondi a questa email: riesaminiamo la decisione.`
-		)}`;
 </script>
 
 <h1>Segnalazioni</h1>
@@ -109,7 +103,7 @@
 			></textarea>
 		</div>
 		{#if deciding?.item.email}
-			<p class="hint">Dopo aver confermato, apri il messaggio preparato per scrivere l’esito: <a href={reply(deciding.item, deciding.remove, decision || '…')}>scrivi a {deciding.item.email}</a>.</p>
+			<p class="hint">Dopo aver confermato, apri il messaggio preparato per scrivere l’esito: <a href={replyMailto(deciding.item.email, deciding.item.event?.title ?? deciding.item.eventId, deciding.remove, decision || '…')}>scrivi a {deciding.item.email}</a>.</p>
 		{/if}
 		<div class="actions">
 			<button type="button" class="btn" onclick={() => dialog.close()}>Annulla</button>

@@ -11,11 +11,12 @@ name: Ricontrollo fonti
 # Ramo proprio (bot/ricontrollo-mac), così i due giri non si chiudono né sovrascrivono le PR.
 # Sul Mac (runner self-hosted) non arriva nessun segreto, e nessun trigger da pull request: solo schedule e avvio manuale da main.
 #
-# Due job, perché il confine di sicurezza tra codice di terzi e PAT è il runner, non lo step:
-# - recheck: pip, activate.py, pytest, tabella. Codice di terzi e HTML dei siti comunali. Mai il PAT (tranne la
-#   Verifica iniziale, che gira prima di qualunque codice di terzi). Consegna il commit come bundle git (artifact).
-# - pubblica: runner nuovo, nessun Python, nessun codice del repo. Controlla che il commit tocchi solo CSV e tabella,
-#   poi usa il PAT per push del ramo, PR, attesa dei check e auto-merge.
+# Job separati, perché il confine di sicurezza tra codice di terzi e PAT è il runner, non lo step:
+# - verifica: prova il PAT, senza checkout.
+# - recheck: pip, activate.py, pytest, tabella. Codice di terzi e HTML dei siti comunali. Mai il PAT. Consegna il
+#   commit come bundle git (artifact).
+# - pubblica: runner nuovo. Controlla che il commit modifichi solo CSV e tabella (nei CSV solo stato e note, con
+#   controlla_csv.py preso da main), poi usa il PAT per push del ramo, PR, attesa dei check e auto-merge.
 # Token (privilegio minimo):
 # - GITHUB_TOKEN: sola lettura (checkout, elenco delle PR, check-run). Non scrive e non avvia altri workflow.
 # - RECHECK_PAT (fine-grained, solo questo repo, Contents e Pull requests in lettura e scrittura, dura un anno):
@@ -55,71 +56,13 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  # Runner self-hosted: nessun segreto, nessuna credenziale nel checkout. Solo main.
-  mac:
-    if: ${{ github.repository == 'AndreaAzzarello/EventiVicini' && github.ref == 'refs/heads/main' && (github.event.schedule == '0 10 * * 3' || inputs.mac) }}
-    runs-on: [self-hosted, macOS, ARM64, mac-eventi]
-    timeout-minutes: 120
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: tools/importer
-    steps:
-      # Il runner è uno solo: partendo ora il giro finirebbe addosso a scarica-fonti (06:45 UTC).
-      - name: Orario
-        working-directory: .
-        run: |
-          now=$((10#$(date -u +%H%M)))
-          if [ "$now" -ge 430 ] && [ "$now" -lt 730 ]; then
-            echo "::error title=Ricontrollo dal Mac::sono le $(date -u +%H:%M) UTC: tra le 04:30 e le 07:30 il Mac serve a scarica-fonti, rilancia più tardi"
-            exit 1
-          fi
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Python 3.11 o più recente
-        run: |
-          PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || true)
-          [ -n "$PY" ] || { echo "::error::serve Python 3.11+ per l'utente runner-eventi (vedi #54)"; exit 1; }
-          "$PY" -m venv .venv
-          .venv/bin/pip install --quiet -r requirements.txt
-      - name: Ricontrollo dal Mac
-        env:
-          PYTHONUNBUFFERED: "1"
-        run: .venv/bin/python activate.py --tutte --dal-mac ${{ inputs.dry_run && '--dry-run' || '' }}
-      - uses: actions/upload-artifact@v6
-        with:
-          name: ricontrollo-mac-sources
-          path: tools/importer/sources
-          retention-days: 1
-          if-no-files-found: error
-
-  recheck:
-    needs: mac
-    # La domenica `mac` è saltato e si va avanti; se il Mac era richiesto e non è riuscito ci si ferma.
-    if: ${{ !cancelled() && (needs.mac.result == 'success' || (needs.mac.result == 'skipped' && github.event.schedule != '0 10 * * 3' && !inputs.mac)) }}
+  # Si fallisce subito (non dopo 2 ore di ricontrollo) se la pubblicazione non può riuscire. Job a sé, senza checkout.
+  # In dry_run lo step è saltato e il job riesce.
+  verifica:
     runs-on: ubuntu-latest
-    # Stima: ~1.000 comuni respinti, 12 in parallelo a 1 richiesta/s per sito, 1-2 ore. Limite GitHub: 6 ore.
-    timeout-minutes: 240
-    defaults:
-      run:
-        working-directory: tools/importer
-    outputs:
-      publish: ${{ steps.prep.outputs.publish }}
-      msg: ${{ steps.prep.outputs.msg }}
-      riepilogo: ${{ steps.prep.outputs.riepilogo }}
-      sha: ${{ steps.prep.outputs.sha }}
-    env:
-      TABLE: ../../web/src/lib/data/fonti-licenze.ts
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0 # serve la storia per il rebase su origin/main
-          persist-credentials: false # nessuna credenziale in .git/config
-
-      # Si fallisce subito (non dopo 2 ore di ricontrollo) se la pubblicazione non può riuscire.
-      # Unico step di questo job con il PAT: gira prima di qualunque codice di terzi (pip, activate.py).
       - name: Verifica di RECHECK_PAT
         if: ${{ !inputs.dry_run }}
         env:
@@ -141,19 +84,84 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-python@v6
+  # Runner self-hosted: nessun segreto, nessuna credenziale nel checkout. Solo main.
+  mac:
+    needs: verifica
+    if: ${{ github.repository == 'AndreaAzzarello/EventiVicini' && github.ref == 'refs/heads/main' && (github.event.schedule == '0 10 * * 3' || inputs.mac) }}
+    runs-on: [self-hosted, macOS, ARM64, mac-eventi]
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: tools/importer
+    steps:
+      # Il runner è uno solo: partendo ora il giro finirebbe addosso a scarica-fonti (06:45 UTC).
+      - name: Orario
+        working-directory: .
+        run: |
+          now=$((10#$(date -u +%H%M)))
+          if [ "$now" -ge 430 ] && [ "$now" -lt 730 ]; then
+            echo "::error title=Ricontrollo dal Mac::sono le $(date -u +%H:%M) UTC: tra le 04:30 e le 07:30 il Mac serve a scarica-fonti, rilancia più tardi"
+            exit 1
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Python 3.11 o più recente
+        run: |
+          PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || true)
+          [ -n "$PY" ] || { echo "::error::serve Python 3.11+ per l'utente runner-eventi (vedi #54)"; exit 1; }
+          "$PY" -m venv .venv
+          .venv/bin/pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt
+      - name: Ricontrollo dal Mac
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: .venv/bin/python activate.py --tutte --dal-mac ${{ inputs.dry_run && '--dry-run' || '' }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ricontrollo-mac-sources
+          path: tools/importer/sources
+          retention-days: 1
+          if-no-files-found: error
+
+  recheck:
+    needs: [verifica, mac]
+    # La domenica `mac` è saltato e si va avanti; se il Mac era richiesto e non è riuscito ci si ferma.
+    if: ${{ !cancelled() && needs.verifica.result == 'success' && (needs.mac.result == 'success' || (needs.mac.result == 'skipped' && github.event.schedule != '0 10 * * 3' && !inputs.mac)) }}
+    runs-on: ubuntu-latest
+    # Stima: ~1.000 comuni respinti, 12 in parallelo a 1 richiesta/s per sito, 1-2 ore. Limite GitHub: 6 ore.
+    timeout-minutes: 240
+    defaults:
+      run:
+        working-directory: tools/importer
+    outputs:
+      publish: ${{ steps.prep.outputs.publish }}
+      msg: ${{ steps.prep.outputs.msg }}
+      riepilogo: ${{ steps.prep.outputs.riepilogo }}
+      sha: ${{ steps.prep.outputs.sha }}
+    env:
+      TABLE: ../../web/src/lib/data/fonti-licenze.ts
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # serve la storia per il rebase su origin/main
+          persist-credentials: false # nessuna credenziale in .git/config
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: tools/importer/requirements.txt
 
-      - run: pip install -r requirements.txt
+      - run: |
+          pip install --require-hashes --only-binary=:all: -r requirements.txt
 
       # Il ricontrollo è produzione: il test di parità tabella-CSV non deve fermarlo (la tabella si rigenera più sotto).
       # Se rinomini il test aggiorna questo id: --deselect con un id inesistente non dà errore.
       - run: python -m pytest -q tests --deselect tests/test_source_licenses.py::test_il_file_del_web_coincide_con_i_csv
 
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ env.MAC != 'true' }}
         with:
           path: |
@@ -171,7 +179,7 @@ jobs:
 
       - name: Fonti ricontrollate dal Mac
         if: ${{ env.MAC == 'true' }}
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ricontrollo-mac-sources
           path: tools/importer/sources
@@ -243,7 +251,7 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ steps.prep.outputs.publish == 'true' }}
         with:
           name: ricontrollo-bundle
@@ -251,7 +259,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Runner nuovo: nessun Python, nessun codice del repo. Il PAT sta solo qui.
+  # Runner nuovo: nessun codice di terzi. Il PAT di scrittura si usa solo qui.
   pubblica:
     needs: recheck
     # !cancelled(): senza, il job `mac` saltato (a monte di recheck) farebbe saltare anche questo.
@@ -261,12 +269,12 @@ jobs:
     env:
       SHA: ${{ needs.recheck.outputs.sha }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: ${{ needs.recheck.outputs.publish == 'true' }}
         with:
           name: ricontrollo-bundle
@@ -290,14 +298,26 @@ jobs:
             echo "::error title=Ricontrollo::il commit non è esattamente uno sopra main (main si è mosso in modo inatteso): nessun push"
             exit 1
           fi
-          git checkout "$BRANCH"
-          while IFS= read -r f; do
-            if [[ "$f" =~ ^tools/importer/sources/[^/]+\.csv$ ]] || [ "$f" = "tools/importer/sources/mac-mini.txt" ] || [ "$f" = "web/src/lib/data/fonti-licenze.ts" ]; then
-              continue
-            fi
-            echo "::error title=Ricontrollo::il commit tocca un file non ammesso (${f}): nessun push"
+          # Diff dalla base comune con main e senza rinomini: solo modifiche a file esistenti, senza cambio di tipo.
+          # Il diff si calcola prima del ciclo: se git fallisce o non trova differenze ci si ferma.
+          diff=$(git -c core.quotepath=off diff --raw --no-renames "origin/main...${SHA}")
+          if [ -z "$diff" ]; then
+            echo "::error title=Ricontrollo::nessuna differenza con main: nessun push"
             exit 1
-          done < <(git -c core.quotepath=off diff --name-only "${SHA}^" "${SHA}")
+          fi
+          while IFS=$'\t' read -r meta f; do
+            read -r old new _ _ st <<< "$meta"
+            if [ "$old" = ":100644" ] && [ "$new" = "100644" ] && [ "$st" = "M" ]; then
+              if [[ "$f" =~ ^tools/importer/sources/[^/]+\.csv$ ]] || [ "$f" = "tools/importer/sources/mac-mini.txt" ] || [ "$f" = "web/src/lib/data/fonti-licenze.ts" ]; then
+                continue
+              fi
+            fi
+            echo "::error title=Ricontrollo::il commit tocca un file non ammesso (${st} ${f}): nessun push"
+            exit 1
+          done <<< "$diff"
+          # Nei CSV solo stato e note. Lo script è quello di main (il ramo non è ancora in checkout); senza PAT nell'env.
+          python3 -I tools/importer/controlla_csv.py "$(git merge-base origin/main "$SHA")" "$SHA"
+          git checkout "$BRANCH"
 
       - name: Pubblica ramo e PR
         id: publish

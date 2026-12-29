@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { VERIFY_MESSAGE, noteAppCheck, resetAppCheckNote } from './errors';
-import { reportErrorMessage, reportIds, sendReport } from './reports';
+import { replyMailto, reportErrorMessage, reportIds, sendReport } from './reports';
 
 const setDoc = vi.hoisted(() => vi.fn());
 vi.mock('./session.svelte', () => ({
@@ -58,5 +58,16 @@ describe('messaggio quando il modulo non riesce a inviare', () => {
 	});
 	it('rete: il testo di sempre', () => {
 		expect(reportErrorMessage(new TypeError('Failed to fetch'))).toContain('Riprova tra poco');
+	});
+});
+
+describe('risposta a chi ha segnalato', () => {
+	it('il link codifica l’indirizzo: un solo destinatario, oggetto e testo del sito', () => {
+		const email = 'a+b@b.it?x=1&subject=Altro';
+		const url = new URL(replyMailto(email, 'Sagra', true, 'Annullata.'));
+		expect(decodeURIComponent(url.pathname)).toBe(email);
+		expect([...url.searchParams.keys()]).toEqual(['subject', 'body']);
+		expect(url.searchParams.get('subject')).toBe('La tua segnalazione su Eventi Vicini');
+		expect(url.searchParams.get('body')).toContain('Esito: evento rimosso.\nMotivo: Annullata.');
 	});
 });
