@@ -6,6 +6,7 @@
   python ci_report.py sizes <cartella> <sizes.json>   # aggiorna gli eventi per regione (minimo di letture e tetto di scritture del job)
   python ci_report.py check-drop <cartella> <calo.json>   # avviso di calo (#89): scrive drop=true e report in GITHUB_OUTPUT, esce sempre 0
   python ci_report.py guard                        # avvio automatico: go=false se l'import completo del giorno d'import (dalle 08:17 UTC) c'è già; la riserva notturna salta
+  python ci_report.py mac-summary <esiti.json>     # riepilogo di scarica-fonti.yml dagli esiti di scarica.py --report
   python ci_report.py mac-artifact <cartella>      # scarica i dati del Mac mini (ultimo artifact fonti-mac non scaduto prodotto su main)
   python ci_report.py retry <comando...>           # esegue il comando e, se esce con 1 (nessun evento raccolto), lo ripete una volta
 
@@ -573,6 +574,40 @@ def one_line(text: str, limit: int = 160) -> str:
     return first.replace("::", ": ")[:limit]
 
 
+def md_code(text: str) -> str:
+    """Testo di un sito esterno in codice inline: link, HTML e menzioni restano inerti, `|` e backtick non rompono la tabella."""
+    clean = "".join(ch for ch in one_line(str(text)) if ch.isprintable()).replace("`", "'").replace("|", "/")
+    return f"`{clean or '?'}`"
+
+
+def mac_summary(doc: dict | None) -> str:
+    """Riepilogo di scarica-fonti.yml dagli esiti di `scarica.py --report`; `None` se non ci sono."""
+    head = ["## Fonti dal Mac mini", ""]
+    if doc is None:
+        return "\n".join([*head, "⚠️ Nessun dato: lo scaricamento non è partito o si è fermato prima della prima fonte."])
+    names, results = doc["names"], doc["results"]
+    failed = {n: r for n, r in results.items() if r["error"]}
+    ok = {n: r["events"] for n, r in results.items() if not r["error"]}
+    missing = [n for n in names if n not in results]
+    minutes, seconds = divmod(int(doc["seconds"]), 60)
+    lines = [*head, f"**Totali**: {len(names)} fonti in elenco, {len(ok)} riuscite, {len(failed)} fallite, "
+                    f"{len(missing)} senza esito, {sum(ok.values())} eventi grezzi; durata "
+                    f"{'' if doc['done'] else 'almeno '}{minutes} min {seconds} s."]
+    if doc["deadline"]:
+        lines += ["", "⚠️ Scadenza dei 45 minuti: le fonti rimaste non sono state scaricate per intero."]
+    if not doc["done"]:
+        lines += ["", "⚠️ Giro interrotto prima della fine (errore o tempo dello step)."]
+        if missing:
+            lines += ["", "Senza esito: " + ", ".join(md_code(n) for n in missing) + "."]
+    if failed:
+        lines += ["", "### Fallite", "", "| fonte | motivo |", "|---|---|"]
+        lines += [f"| {md_code(n)} | {md_code(r.get('crash') or r['error'])} |" for n, r in sorted(failed.items())]
+    if ok:
+        lines += ["", "### Riuscite", "", "| fonte | eventi |", "|---|---|"]
+        lines += [f"| {md_code(n)} | {e} |" for n, e in sorted(ok.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return "\n".join(lines)
+
+
 def mac_artifact(dest: Path) -> bool:
     """Scarica in `dest` l'ultimo artifact `fonti-mac` non scaduto prodotto da un run su main (#54) e scrive `dir=` in
     GITHUB_OUTPUT. Senza segreti. Si sceglie dall'elenco degli artifact e non dall'ultimo run riuscito: la riserva di
@@ -653,6 +688,18 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["mac-artifact"] and len(argv) == 2:
         mac_artifact(Path(argv[1]))
         return 0  # mai un errore: l'import prosegue anche senza i dati del Mac
+    if argv[:1] == ["mac-summary"] and len(argv) == 2:
+        try:
+            text = mac_summary(json.loads(Path(argv[1]).read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            text = mac_summary(None)
+        if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text + "\n")
+        else:  # solo in locale: in CI il testo dei siti non passa da stdout (comandi di workflow)
+            sys.stdout.reconfigure(encoding="utf-8")
+            print(text)
+        return 0
     if argv[:1] == ["guard"]:
         guard()
         return 0

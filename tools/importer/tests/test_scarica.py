@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 import run  # noqa: E402
@@ -95,6 +96,40 @@ def test_fonte_bloccata_oltre_il_tetto_va_in_errore_e_le_altre_proseguono(monkey
 
 def test_tetto_per_fonte_del_mac_e_di_3_minuti():
     assert scarica.SOURCE_BUDGET == 180
+
+
+def test_report_con_esiti_scadenza_e_solo_il_tipo_degli_errori_imprevisti(monkeypatch, tmp_path):
+    lst, rep = tmp_path / "l.txt", tmp_path / "r.json"
+    lst.write_text("a\nb\n", encoding="utf-8")
+    monkeypatch.setattr(run, "SOURCES", {"a": src(exc=PermissionError("/Users/x/segreto")), "b": src([{"id": "e"}])})
+    assert scarica.main(["--list", str(lst), "--out", str(tmp_path / "o"), "--report", str(rep)]) == 0
+    doc = json.loads(rep.read_text(encoding="utf-8"))
+    assert doc["names"] == ["a", "b"] and doc["done"] and doc["deadline"] is False
+    assert doc["results"]["a"]["crash"] == "PermissionError" and doc["results"]["b"] == {"events": 1, "error": None}
+    monkeypatch.setattr(scarica, "DEADLINE", 0)
+    assert scarica.main(["--list", str(lst), "--out", str(tmp_path / "o2"), "--report", str(rep)]) == 1
+    assert json.loads(rep.read_text(encoding="utf-8"))["deadline"] is True
+    run.httpfetch.DEFAULT_GATE = None
+
+
+def test_report_resta_parziale_se_il_giro_si_interrompe(monkeypatch, tmp_path):
+    lst, rep = tmp_path / "l.txt", tmp_path / "r.json"
+    lst.write_text("a\nb\n", encoding="utf-8")
+    monkeypatch.setattr(run, "SOURCES", {"a": src([{"id": "e"}]), "b": src(exc=KeyboardInterrupt())})
+    with pytest.raises(KeyboardInterrupt):
+        scarica.main(["--list", str(lst), "--out", str(tmp_path / "o"), "--report", str(rep)])
+    doc = json.loads(rep.read_text(encoding="utf-8"))
+    assert list(doc["results"]) == ["a"] and doc["done"] is False
+    run.httpfetch.DEFAULT_GATE = None
+
+
+def test_report_non_scrivibile_non_ferma_il_download(monkeypatch, tmp_path):
+    lst = tmp_path / "l.txt"
+    lst.write_text("a\n", encoding="utf-8")
+    monkeypatch.setattr(run, "SOURCES", {"a": src([{"id": "e"}])})
+    assert scarica.main(["--list", str(lst), "--out", str(tmp_path / "o"), "--report", str(tmp_path / "no" / "r.json")]) == 0
+    assert (tmp_path / "o" / "a.json").exists()
+    run.httpfetch.DEFAULT_GATE = None
 
 
 def _doc(urls, ok=True, end=NOW.timestamp() * 1000 + 86_400_000):
