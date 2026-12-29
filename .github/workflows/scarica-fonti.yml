@@ -34,7 +34,7 @@ jobs:
     outputs:
       go: ${{ steps.check.outputs.go }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: check
@@ -49,7 +49,7 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, mac-eventi]
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Python 3.11 o più recente
@@ -65,7 +65,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
         run: .venv/bin/python scarica.py --list sources/mac-mini.txt --out fonti-mac --state "$HOME/.cache/scarica-fonti" --report riepilogo-mac.json
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.scarica.outcome != 'skipped' }} # anche se Scarica scade: quelli scritti valgono (nessuna fonte riuscita = cartella vuota, resta l'artifact di ieri)
         with:
           name: fonti-mac

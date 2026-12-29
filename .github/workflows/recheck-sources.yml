@@ -105,7 +105,7 @@ jobs:
             echo "::error title=Ricontrollo dal Mac::sono le $(date -u +%H:%M) UTC: tra le 04:30 e le 07:30 il Mac serve a scarica-fonti, rilancia più tardi"
             exit 1
           fi
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Python 3.11 o più recente
@@ -118,7 +118,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
         run: .venv/bin/python activate.py --tutte --dal-mac ${{ inputs.dry_run && '--dry-run' || '' }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ricontrollo-mac-sources
           path: tools/importer/sources
@@ -143,12 +143,12 @@ jobs:
     env:
       TABLE: ../../web/src/lib/data/fonti-licenze.ts
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # serve la storia per il rebase su origin/main
           persist-credentials: false # nessuna credenziale in .git/config
 
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -161,7 +161,7 @@ jobs:
       # Se rinomini il test aggiorna questo id: --deselect con un id inesistente non dà errore.
       - run: python -m pytest -q tests --deselect tests/test_source_licenses.py::test_il_file_del_web_coincide_con_i_csv
 
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ env.MAC != 'true' }}
         with:
           path: |
@@ -179,7 +179,7 @@ jobs:
 
       - name: Fonti ricontrollate dal Mac
         if: ${{ env.MAC == 'true' }}
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ricontrollo-mac-sources
           path: tools/importer/sources
@@ -251,7 +251,7 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.prep.outputs.publish == 'true' }}
         with:
           name: ricontrollo-bundle
@@ -269,12 +269,12 @@ jobs:
     env:
       SHA: ${{ needs.recheck.outputs.sha }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ needs.recheck.outputs.publish == 'true' }}
         with:
           name: ricontrollo-bundle
