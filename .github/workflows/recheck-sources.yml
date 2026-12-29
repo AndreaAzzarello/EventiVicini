@@ -15,8 +15,8 @@ name: Ricontrollo fonti
 # - verifica: prova il PAT, senza checkout.
 # - recheck: pip, activate.py, pytest, tabella. Codice di terzi e HTML dei siti comunali. Mai il PAT. Consegna il
 #   commit come bundle git (artifact).
-# - pubblica: runner nuovo. Controlla che il commit modifichi solo CSV e tabella, poi usa il PAT per push del ramo, PR,
-#   attesa dei check e auto-merge.
+# - pubblica: runner nuovo. Controlla che il commit modifichi solo CSV e tabella (nei CSV solo stato e note, con
+#   controlla_csv.py preso da main), poi usa il PAT per push del ramo, PR, attesa dei check e auto-merge.
 # Token (privilegio minimo):
 # - GITHUB_TOKEN: sola lettura (checkout, elenco delle PR, check-run). Non scrive e non avvia altri workflow.
 # - RECHECK_PAT (fine-grained, solo questo repo, Contents e Pull requests in lettura e scrittura, dura un anno):
@@ -315,6 +315,8 @@ jobs:
             echo "::error title=Ricontrollo::il commit tocca un file non ammesso (${st} ${f}): nessun push"
             exit 1
           done <<< "$diff"
+          # Nei CSV solo stato e note. Lo script è quello di main (il ramo non è ancora in checkout); senza PAT nell'env.
+          python3 -I tools/importer/controlla_csv.py "$(git merge-base origin/main "$SHA")" "$SHA"
           git checkout "$BRANCH"
 
       - name: Pubblica ramo e PR

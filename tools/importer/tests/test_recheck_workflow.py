@@ -38,3 +38,9 @@ def test_un_diff_fallito_o_vuoto_ferma_la_pubblicazione():
     assert 'diff=$(git -c core.quotepath=off diff --raw --no-renames' in pubblica and '[ -z "$diff" ]' in pubblica
     assert "< <(git" not in pubblica  # in una sostituzione di processo l'errore di git non si vede
     assert pubblica.index('done <<< "$diff"') < pubblica.index('git checkout "$BRANCH"')
+
+
+def test_pubblica_controlla_i_csv_con_lo_script_di_main():
+    pubblica = jobs()["pubblica"]
+    call = 'python3 -I tools/importer/controlla_csv.py "$(git merge-base origin/main "$SHA")" "$SHA"'
+    assert pubblica.index(call) < pubblica.index('git checkout "$BRANCH"')  # prima del checkout: lo script è quello di main
