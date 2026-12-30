@@ -7,6 +7,8 @@
 arquata-scrivia
 bagno-di-romagna
 baschi
+caprarola
+carpaneto-piacentino
 champdepraz
 collegno
 courmayeur
@@ -26,6 +28,7 @@ pont-saint-martin
 rieti
 santa-marinella
 sarsina
+serrone
 soriano-nel-cimino
 torre-del-greco
 verghereto
