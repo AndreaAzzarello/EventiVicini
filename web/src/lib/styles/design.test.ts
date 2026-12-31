@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { WIDE } from '../motion';
 
 // Controllo del design system: le regole sono in tokens.css, qui si vieta di aggirarle.
 const SRC = join(process.cwd(), 'src');
@@ -61,6 +62,19 @@ const isAlphaMask = (t: string) => {
 };
 
 describe('design system', () => {
+	it('la soglia larga è una sola: ogni query a 940/960 px coincide con WIDE (lib/motion.ts)', () => {
+		// seconda voce: FilterBar, che va a capo già da 900 px se c'è altezza
+		const allowed = [`@media ${WIDE} {`, '@media (min-width: 960px), (min-width: 900px) and (min-height: 650px) {'];
+		const bad = files.flatMap((f) =>
+			readFileSync(f, 'utf8')
+				.split('\n')
+				.map((text) => text.trim())
+				.filter((t) => /(@media|matchMedia\().*\b9[46]0px/.test(t) && !allowed.includes(t))
+				.map((t) => `${rel(f)}  ${t}`)
+		);
+		expect(bad).toEqual([]);
+	});
+
 	it('z-index solo dai livelli dei token (ammessi -1, 0 e 1 per l’ordine locale)', () =>
 		none(
 			scan((t) => {

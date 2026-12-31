@@ -21,3 +21,6 @@ Data: 2026-12-03
 ## Conseguenze
 - Nessuna lettura Firestore, nessuna dipendenza, nessuno storage nel browser (`cookies.ts` invariato).
 - La causa del taglio a sinistra non è stata riprodotta in questa sessione: il popover sta sempre dentro la mappa e l'azzeramento dello scroll copre il caso in cui fosse un `focus`/`scrollIntoView` su un elemento fuori area.
+
+## Aggiornamento 2026-12-31
+La soglia non è più solo 960 px: vale `WIDE` in `web/src/lib/motion.ts` (anche 940–959 px se alto almeno 500, iPhone Duo). Vedi `DESIGN.md`, «Layout largo e altezze basse».

@@ -16,8 +16,12 @@ export function motionMs(token: MotionToken): number {
 	return parseMs(getComputedStyle(document.documentElement).getPropertyValue(token));
 }
 
-/** Stessa soglia del CSS di MapSheet: da qui la scheda è un riquadro sulla mappa, sotto è un pannello dal basso. */
-const WIDE = '(min-width: 960px)';
+/**
+ * Soglia del layout largo: lista e mappa affiancate, popover sulla mappa, scheda evento a destra. Da 960 px sempre; da 940 solo se
+ * alto almeno 500 (iPhone Duo aperto in orizzontale, 951×585; i Pro Max sdraiati, 956 ma bassi, restano al selettore).
+ * Il CSS non legge una costante: la stessa query è ripetuta nei componenti e design.test.ts controlla che coincidano.
+ */
+export const WIDE = '(min-width: 960px), (min-width: 940px) and (min-height: 500px)';
 
 /**
  * Transizione della scheda mappa: sotto 960 px sale/scende dal bordo basso (transform), da 960 px si dissolve (opacity).

@@ -312,6 +312,12 @@
 		border-top: 1px solid var(--border);
 		grid-template-columns: repeat(3, 1fr);
 	}
+	/* Schermo basso: la barra fissa lascerebbe poche righe di contenuto, scorre con il resto */
+	@media (max-width: 959px) and (max-height: 499px) {
+		.panel .actions {
+			position: static;
+		}
+	}
 	.panel .actions .cal,
 	.panel .actions .wide {
 		grid-column: 1 / -1;

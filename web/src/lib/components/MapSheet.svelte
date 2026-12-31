@@ -15,7 +15,7 @@
 	import { imageSources } from '$lib/images';
 	import { isPlainClick } from '$lib/eventPanel';
 	import type { Placement } from '$lib/mapPopover';
-	import { sheet } from '$lib/motion';
+	import { sheet, WIDE } from '$lib/motion';
 	import CategoryArt from './CategoryArt.svelte';
 
 	// Anteprima di un pin o di un gruppo di eventi nello stesso luogo. Sta fuori da Leaflet (non è un popup):
@@ -64,7 +64,7 @@
 		loaded = false;
 		heading?.focus({ preventScroll: true });
 		// Sotto 960 px la mappa può uscire dallo schermo: il pannello si porta in vista. Da 960 px il popover sta già dentro la mappa.
-		if (!matchMedia('(min-width: 960px)').matches) root?.scrollIntoView({ block: 'nearest' });
+		if (!matchMedia(WIDE).matches) root?.scrollIntoView({ block: 'nearest' });
 	});
 
 	const imgLoaded = (node: HTMLImageElement) => {
@@ -187,7 +187,12 @@
 		overflow-y: auto;
 		padding: var(--space-3) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
 	}
-	@media (min-width: 960px) {
+	@media (max-width: 959px) and (max-height: 499px) {
+		.sheet {
+			max-height: 85%;
+		}
+	}
+	@media (min-width: 960px), (min-width: 940px) and (min-height: 500px) {
 		/* Popover ancorato: EventsMap lo posiziona con translate dall'angolo in alto a sinistra della mappa. */
 		.sheet {
 			left: 0;

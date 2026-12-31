@@ -20,3 +20,6 @@ Sessione F («mappa e percorso utente»): si vuole aprire un evento senza perder
 ## Conseguenze
 - Cambiando filtro con la scheda aperta, la voce di cronologia viene sostituita dalla home (la scheda si chiude): un «Indietro» in più.
 - Le pagine della regione elencano comuni, non eventi: la mappa lì mostra i comuni.
+
+## Aggiornamento 2026-12-31
+La soglia non è più solo 960 px: vale `WIDE` in `web/src/lib/motion.ts` (anche 940–959 px se alto almeno 500, iPhone Duo). Vedi `DESIGN.md`, «Layout largo e altezze basse».
