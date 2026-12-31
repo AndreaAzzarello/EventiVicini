@@ -169,7 +169,7 @@ Dettagli sul formato in [schema-dati.md](schema-dati.md#bundle-coverage-e-versio
 - Lista (`EventList.svelte`) e mappa (`EventsMap.svelte`, Leaflet con tile OSM) usano gli stessi eventi già in memoria.
 - Un clic su una card apre la scheda sovrapposta con shallow routing: `openEvent` in `web/src/lib/eventPanel.ts` chiama `pushState` con l'URL dell'evento e l'evento nello stato. `EventPanel.svelte` mostra `EventDetail.svelte` senza richieste al server. «Indietro» chiude la scheda. Decisione: [ADR 0003](adr/0003-scheda-evento-sovrapposta.md).
 - Aprire `/eventi/<titolo>-<id>` direttamente fa SSR con `getEvent` (`web/src/routes/eventi/[slug]/+page.server.ts`), una lettura del documento in cache.
-- Sulla mappa, il clic su un pin o un cluster apre `MapSheet.svelte`. Da 960 px è un popover ancorato al marker, sotto è un pannello dal basso. Decisione: [ADR 0004](adr/0004-anteprima-mappa-ancorata.md).
+- Sulla mappa, il clic su un pin o un cluster apre `MapSheet.svelte`. Nel layout largo (`WIDE` in `lib/motion.ts`: da 960 px, o da 940 se alto almeno 500) è un popover ancorato al marker, altrimenti un pannello dal basso. Decisione: [ADR 0004](adr/0004-anteprima-mappa-ancorata.md).
 
 ```mermaid
 sequenceDiagram

@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import { closeEvent } from '$lib/eventPanel';
 	import { eventPath } from '$lib/event';
-	import { sheet } from '$lib/motion';
+	import { sheet, WIDE } from '$lib/motion';
 	import EventDetail from './EventDetail.svelte';
 
 	// Scheda evento sovrapposta (shallow routing, vedi lib/eventPanel.ts). Da 960 px è un pannello a destra non modale: lista e mappa restano
@@ -18,7 +18,7 @@
 	let wasOpen = false;
 
 	onMount(() => {
-		const mq = matchMedia('(min-width: 960px)');
+		const mq = matchMedia(WIDE);
 		wide = mq.matches;
 		mq.onchange = (e) => (wide = e.matches);
 		return () => (mq.onchange = null);
@@ -49,6 +49,8 @@
 	// Su telefono la scheda è modale: intestazione, contenuto e piè di pagina non ricevono né focus né tocchi.
 	$effect(() => {
 		if (!ev || wide) return;
+		// Se la finestra si stringe con il focus nella pagina, inert lo farebbe perdere: passa al titolo della scheda.
+		if (!root?.contains(document.activeElement)) root?.querySelector<HTMLElement>('[data-detail-title]')?.focus({ preventScroll: true });
 		const parts = [document.querySelector('.site-header'), document.getElementById('main'), document.querySelector('.site-footer')].filter(
 			(n): n is HTMLElement => !!n
 		);
@@ -118,7 +120,7 @@
 		/* Da 960 px: pannello a destra, sotto l'header */
 		top: var(--space-3);
 		/* Oltre --w-wide il pannello segue il bordo destro del contenuto (stesso margine della mappa) */
-		right: max(var(--space-3), calc((100% - var(--w-wide)) / 2 + var(--space-3)));
+		right: max(var(--space-3), env(safe-area-inset-right), calc((100% - var(--w-wide)) / 2 + var(--space-3)));
 		bottom: var(--space-3);
 		width: min(var(--w-dialog), 40vw);
 		border: 1px solid var(--border-strong);
@@ -130,6 +132,7 @@
 		width: auto;
 		max-height: 92dvh;
 		height: 92dvh;
+		padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 		border-width: 1px 0 0;
 		border-radius: var(--radius) var(--radius) 0 0;
 		box-shadow: var(--shadow-overlay);

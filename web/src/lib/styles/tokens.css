@@ -167,6 +167,11 @@
 		--text-display: 64px;
 	}
 }
+@media (max-width: 959px) and (max-height: 499px) {
+	:root {
+		--header-h: var(--control);
+	}
+}
 :root[data-theme='light'] {
 	color-scheme: light;
 }

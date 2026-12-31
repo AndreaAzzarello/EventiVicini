@@ -221,7 +221,7 @@
 			gap: var(--space-2);
 		}
 	}
-	@media (min-width: 900px) {
+	@media (min-width: 960px), (min-width: 900px) and (min-height: 650px) {
 		.row {
 			flex-wrap: wrap;
 			overflow: visible;

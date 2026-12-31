@@ -10,7 +10,7 @@
 	import { hasCoords, type LatLng } from '$lib/geo';
 	import { baseMap, cssVar, loadLeaflet, type Leaflet } from '$lib/leaflet';
 	import { panNeeded, placePopover, zoomArea, zoomTarget, type Placement, type Reach, type Rect, type Size } from '$lib/mapPopover';
-	import { motionMs } from '$lib/motion';
+	import { motionMs, WIDE } from '$lib/motion';
 	import { expandSeries, groupSeries } from '$lib/series';
 	import MapSheet from './MapSheet.svelte';
 
@@ -99,9 +99,13 @@
 
 	onMount(() => {
 		let cancelled = false;
-		const mq = matchMedia('(min-width: 960px)');
+		const mq = matchMedia(WIDE);
 		wide = mq.matches;
-		const onMq = () => (wide = mq.matches);
+		const onMq = () => {
+			wide = mq.matches;
+			// Scheda evento già aperta: nel layout largo il popover non ci sta accanto (come fa openFromSheet)
+			if (wide && document.querySelector('[data-testid="event-panel"]')) close(false);
+		};
 		mq.addEventListener('change', onMq);
 		wrap.addEventListener('scroll', resetScroll);
 		el.addEventListener('scroll', resetScroll);
@@ -177,7 +181,7 @@
 
 	/** Da 960 px la scheda sta a fianco della mappa: un pin singolo la apre senza passare dall'anteprima. */
 	function pin(e: Event) {
-		if (onopen && matchMedia('(min-width: 960px)').matches) {
+		if (onopen && wide) {
 			if (sel) close();
 			onopen(e.id);
 		} else open([e.id], e.id, { lat: e.lat, lng: e.lng, ...PIN });
@@ -519,6 +523,11 @@
 		isolation: isolate;
 		border: 1px solid var(--border);
 		background: var(--surface-2);
+	}
+	@media (max-width: 959px) and (max-height: 499px) {
+		.wrap {
+			min-height: 0;
+		}
 	}
 	.map {
 		position: absolute;

@@ -25,6 +25,7 @@
 	import { openEvent, PANEL_CONTEXT } from '$lib/eventPanel';
 	import { fmtNum } from '$lib/format';
 	import { locateMe } from '$lib/locate';
+	import { WIDE } from '$lib/motion';
 	import { homeUrl, nearestComune, strongPlace } from '$lib/places';
 	import { homePlace } from '$lib/session.svelte';
 	import { KEYS, readJson, writeJson } from '$lib/storage';
@@ -90,9 +91,13 @@
 			document.documentElement.removeAttribute('data-saved-place'); // la scelta del luogo deve vedersi
 		}
 		savedPlaceComing = document.documentElement.hasAttribute('data-saved-place');
-		const mq = matchMedia('(min-width: 960px)');
+		const mq = matchMedia(WIDE);
 		wide = mq.matches;
-		mq.onchange = (e) => (wide = e.matches);
+		mq.onchange = (e) => {
+			// Con l'anteprima aperta sulla mappa, stringendo si resta sulla mappa. Non setView: il suo replaceState chiuderebbe la scheda evento.
+			if (!e.matches && document.querySelector('#panel-map [data-selected]')) view = 'map';
+			wide = e.matches;
+		};
 		const mqXl = matchMedia('(min-width: 1024px)');
 		xl = mqXl.matches;
 		mqXl.onchange = (e) => (xl = e.matches);
@@ -758,13 +763,24 @@
 			margin-top: 0;
 		}
 	}
-	@media (min-width: 960px) {
+	/* Telefono basso e sdraiato (iPhone Duo chiuso, 594×368): la mappa sta intera sotto header e selettore, senza catturare lo scroll */
+	@media (max-width: 959px) and (max-height: 499px) {
+		.toolbar {
+			padding-block: var(--space-1);
+		}
+		.map-pane {
+			height: calc(100dvh - var(--header-offset) - var(--control) - var(--space-3));
+			min-height: 0;
+		}
+	}
+	/* Layout largo (soglia: WIDE in lib/motion.ts): lista in colonna stretta, mappa sticky che prende il resto, come città e regione */
+	@media (min-width: 960px), (min-width: 940px) and (min-height: 500px) {
 		.toolbar {
 			display: none;
 		}
 		.split {
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+			grid-template-columns: var(--w-list) minmax(0, 1fr);
 			gap: var(--space-4);
 			align-items: start;
 		}
@@ -772,16 +788,10 @@
 		.split .map-pane {
 			display: block !important;
 		}
-	}
-	/* Da 1024 px la lista è una colonna stretta e la mappa prende il resto (stessa idea di città e regione) */
-	@media (min-width: 1024px) {
-		.split {
-			grid-template-columns: var(--w-list) minmax(0, 1fr);
-		}
 		.map-pane {
 			position: sticky;
-			top: calc(var(--header-h) + var(--space-3));
-			height: calc(100dvh - var(--header-h) - var(--space-5));
+			top: calc(var(--header-offset) + var(--space-3));
+			height: calc(100dvh - var(--header-offset) - var(--space-5));
 		}
 	}
 </style>
