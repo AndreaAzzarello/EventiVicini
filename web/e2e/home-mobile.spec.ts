@@ -168,6 +168,9 @@ test('filtri: il select della distanza è alto quanto i chip', async ({ page }) 
 
 test('filtri: la riga scorre in orizzontale con la sfumatura e non allarga la pagina', async ({ page }) => {
 	await home(page);
+	// Il WebKit di Playwright a volte restituisce stili calcolati vecchi (senza i token) anche se il layout è giusto: lo screenshot li aggiorna.
+	// Il meccanismo interno di WebKit non è accertato.
+	await page.screenshot();
 	const m = await page.locator('.filters .row').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth, mask: getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage }));
 	expect(m.scroll).toBeGreaterThan(m.client);
 	expect(m.mask).toContain('linear-gradient');
