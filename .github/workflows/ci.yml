@@ -84,8 +84,22 @@ jobs:
         working-directory: web
       - run: cp .env.example .env
         working-directory: web
-      # webkit: progetto Playwright "iphone"
-      - run: npx playwright install --with-deps chromium webkit
+      # La parte lenta non sono i browser (pochi secondi) ma apt, quando il mirror Azure del runner va a 200 kB/s.
+      # Mobile usa solo Chromium, le cui librerie sono già nell'immagine: niente apt.
+      - if: matrix.projects == 'mobile'
+        run: npx playwright install chromium
+        working-directory: web
+      # webkit (progetto "iphone") vuole librerie da apt: oltre 3 minuti si toglie il mirror Azure e si riprova.
+      # timeout gira sotto sudo, per poter fermare anche apt-get.
+      - if: matrix.projects != 'mobile'
+        run: |
+          deps() { sudo env "PATH=$PATH" timeout -k 15 "$1" npx playwright install-deps chromium webkit; }
+          deps 180 || {
+            sudo sed -i '/azure/d' /etc/apt/apt-mirrors.txt
+            sudo dpkg --configure -a
+            deps 300
+          }
+          npx playwright install chromium webkit
         working-directory: web
       # Stesso comando di test:e2e con --project: con "npm run test:e2e -- --project" l'opzione andrebbe a firebase, non a Playwright
       - run: node ../firebase/node_modules/firebase-tools/lib/bin/firebase.js emulators:exec --config ../firebase/firebase.json --project demo-eventi --only auth,firestore "npx playwright test --project ${{ matrix.projects }}"
