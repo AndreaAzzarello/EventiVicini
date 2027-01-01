@@ -78,12 +78,36 @@ test('preferiti: oltre le 100 modifiche del giorno il preferito resta sul dispos
 	await patchDocument(`limits/${uid}`, { favCount: { integerValue: '5' }, favChanges: { integerValue: '100' }, favAt: { timestampValue: new Date().toISOString() }, lastFavId: { stringValue: 'x' } });
 	await page.reload();
 	await page.goto('/eventi/mercato-dellantiquariato-seedMercato');
-	await expect(page.getByRole('link', { name: 'Account' })).toBeVisible(); // sessione caricata: altrimenti il click va solo in locale
+	await expect(page.getByRole('link', { name: 'Account' })).toBeVisible();
+	await page.waitForLoadState('networkidle'); // "Account" compare prima che i preferiti siano caricati: senza, il click va solo in locale
 	await page.getByRole('button', { name: 'Salva', exact: true }).click();
 	await expect(page.getByRole('status').filter({ hasText: 'limite di 100 modifiche' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Nei preferiti' })).toBeVisible();
 	expect(await getDocument(`users/${uid}/favorites/seedMercato`)).toBeNull();
 	expect(await page.evaluate(() => localStorage.getItem('ev:favorites'))).toContain('seedMercato');
+});
+
+test('un clic su "Salva" mentre i preferiti si stanno caricando non va perso', async ({ page }, testInfo) => {
+	await signInByEmail(page, `presto-${testInfo.repeatEachIndex}@example.org`, '/');
+	const uid = await uidOf(page);
+	await page.waitForLoadState('networkidle');
+	// La lettura dei contatori (limits/{uid}) resta in sospeso: il clic cade a metà di favorites.attach().
+	let release = () => {};
+	const gate = new Promise<void>((ok) => (release = ok));
+	let held = false;
+	await page.route('**/documents:batchGet**', async (route) => {
+		if (route.request().postData()?.includes('/limits/')) {
+			held = true;
+			await gate;
+		}
+		await route.continue();
+	});
+	await page.goto('/eventi/mercato-dellantiquariato-seedMercato');
+	await expect.poll(() => held).toBe(true);
+	await page.getByRole('button', { name: 'Salva', exact: true }).click();
+	release();
+	await expect.poll(() => getDocument(`users/${uid}/favorites/seedMercato`)).not.toBeNull();
+	await expect(page.getByRole('button', { name: 'Nei preferiti' })).toBeVisible();
 });
 
 test('senza preferiti si vede lo stato vuoto, non lo scheletro di caricamento', async ({ page }) => {
