@@ -69,6 +69,23 @@ def test_immagine_e_url_canonico():
     assert ev["sourceUrl"].endswith("/ludi-plautini-sarsinates-viii-sarsina-24-ottobre-2026/")
 
 
+@pytest.mark.parametrize("first,last,today,start,end", [
+    (("15", "dic"), ("05", "gen"), "2027-01-01", "2026-12-15", "2027-01-05"),  # a cavallo d'anno (Piacenza, 01/01/2027)
+    (("01", "mar"), ("30", "giu"), "2026-06-01", "2026-03-01", "2026-06-30"),  # iniziato da più di 60 giorni
+    (("15", "dic"), ("05", "gen"), "2026-12-20", "2026-12-15", "2027-01-05"),
+    (("05", "dic"), ("07", "nov"), "2026-11-20", "2026-12-05", "2026-12-05"),  # fine sbagliata, deve ancora iniziare
+])
+def test_inizio_e_fine_senza_anno(first, last, today, start, end):
+    points = "".join(
+        f'<div class="point-list"><span class="point-date">{d}</span><span class="point-month">{m}</span>'
+        f'<div class="point-list-content">{hour} - {label} evento</div></div>'
+        for (d, m), hour, label in ((first, "09:00", "Inizio"), (last, "18:00", "Fine")))
+    page = f'<main><h1>Mostra</h1><div id="date-e-orari">{points}</div></main>'
+    ev = adapter.event_from_page(page, "https://x.it/eventi/mostra", datetime.fromisoformat(today).replace(tzinfo=ROME), 60)
+    assert ev is not None
+    assert [str(datetime.fromtimestamp(ev[k] / 1000, ROME).date()) for k in ("startTime", "endTime")] == [start, end]
+
+
 def test_evento_finito_o_oltre_orizzonte_scartato():
     page = (FIX / "sarsina" / "dettaglio-1.html").read_text(encoding="utf-8")
     url = "https://x.it/eventi/ludi/"

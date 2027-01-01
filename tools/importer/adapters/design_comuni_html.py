@@ -347,7 +347,10 @@ def _next_point(sec, today: date) -> tuple[datetime, datetime] | None:
         return None
     # "24 ott 10:00 Inizio evento" ... "01 nov 19:00 Fine evento": un solo evento su più giorni
     if len(days) > 1 and "inizio" in marks[0][1] and "fine" in marks[-1][1]:
-        return span(marks[0][0], marks[-1][0], marks[0][2][:1] + marks[-1][2][-1:])
+        start, end = marks[0][0], marks[-1][0]
+        if start > end >= today:  # righe senza anno: un evento ancora in corso è iniziato l'anno prima
+            start = _date(start.year - 1, start.month, start.day) or start
+        return span(start, end, marks[0][2][:1] + marks[-1][2][-1:])
     day = next((x for x in sorted(days) if x >= today), max(days))
     return span(day, day, sorted(days[day]))
 
