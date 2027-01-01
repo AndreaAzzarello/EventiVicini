@@ -48,6 +48,10 @@ DATE_RE = re.compile(rf"\b(\d{{1,2}})\s*(?:°|º)?\s+({_MON})(?:\s+(\d{{4}}))?\b
 NUM_DATE_RE = re.compile(r"\b(\d{1,2})[/.](\d{1,2})[/.](\d{2}|\d{4})\b")
 RANGE_RE = re.compile(rf"\bdal\s+(\d{{1,2}})(?:°|º)?(?:\s+({_MON}))?(?:\s+(\d{{4}}))?\s+al\s+(\d{{1,2}})(?:°|º)?\s+({_MON})(?:\s+(\d{{4}}))?\b", re.I)
 RECUR_RE = re.compile(r"\b(?:tutti\s+i|tutte\s+le|ogni)\s+(" + "|".join(WEEKDAYS) + r")\b", re.I)
+_EVERY_DAY = r"(?:tutti\s+i|tutte\s+le|ogni)\s+(?:" + "|".join(WEEKDAYS) + r")\b"
+# "Chiusa tutti i lunedì (tranne il 4 gennaio)", "tutti i lunedì chiuso": giorni di chiusura, non di svolgimento
+CLOSED_RE = re.compile(rf"\b(?:chius\w+|tranne|eccetto|esclus[oaie]|riposo)\b(?:(?!\bapert)[^.;,]){{0,25}}?{_EVERY_DAY}"
+                       rf"(?:\s+e\s+{_EVERY_DAY})*|{_EVERY_DAY}\s*:?\s*chius[oaie]\b", re.I)
 GCAL_RE = re.compile(r"dates=(\d{8})(?:T(\d{6}))?/(\d{8})(?:T(\d{6}))?")
 ADDRESS_TAIL = re.compile(r"(?:\s*[-–]\s*|,\s*)[^,\d]+\([A-Z]{2}\).*$|,?\s*\b\d{5}\b.*$")
 
@@ -59,8 +63,10 @@ def _clean(s: str | None) -> str:
 def _year(y: str | None, today: date, month: int, day: int) -> int:
     if y:
         return 2000 + int(y) if len(y) == 2 else int(y)
-    # senza anno: il prossimo giorno così (un evento "20 gennaio" a novembre è del prossimo anno)
-    return today.year + (1 if date(today.year, month, max(1, min(day, 28))) < today - timedelta(days=60) else 0)
+    # senza anno: il primo giorno così da 60 giorni fa in poi ("20 gennaio" a novembre è del prossimo anno,
+    # "15 dicembre" a gennaio è dell'anno appena finito)
+    since = today - timedelta(days=60)
+    return since.year + (1 if date(since.year, month, max(1, min(day, 28))) < since else 0)
 
 
 def _date(y: int, m: int, d: int) -> date | None:
@@ -96,9 +102,14 @@ def parse_dates(text: str, today: date) -> tuple[date, date] | None:
     return found[0][1], found[0][1]
 
 
+def _recurrence(text: str) -> re.Match | None:
+    """RECUR_RE senza i giorni di chiusura."""
+    return RECUR_RE.search(CLOSED_RE.sub(" ", text))
+
+
 def next_weekday(text: str, start: date, end: date, today: date) -> date | None:
     """"tutti i sabati" / "ogni domenica": prossima data dal giorno in corso dentro [start, end]."""
-    m = RECUR_RE.search(text)
+    m = _recurrence(text)
     if not m:
         return None
     wd = WEEKDAYS[m.group(1).lower()]
@@ -324,7 +335,7 @@ def parse_detail(page: str, url: str, today: date, fetch=None) -> dict | None:
         desc = html_to_text(sec.html)
     return {"title": title, "start": when[0], "end": when[1], "venue": venue, "street": street, "description": desc,
             "price_text": price_text or (_clean(str(ld.get("isAccessibleForFree"))) if ld and ld.get("isAccessibleForFree") else ""),
-            "tipo": tipo, "image": _image(tree, url), "url": urljoin(url, canonical), "recurring": bool(RECUR_RE.search(main_text)),
+            "tipo": tipo, "image": _image(tree, url), "url": urljoin(url, canonical), "recurring": bool(_recurrence(main_text)),
             "summary": not exact and len(others) >= SUMMARY_LINKS and not is_season(title)}
 
 
@@ -348,7 +359,8 @@ def _next_point(sec, today: date) -> tuple[datetime, datetime] | None:
     # "24 ott 10:00 Inizio evento" ... "01 nov 19:00 Fine evento": un solo evento su più giorni
     if len(days) > 1 and "inizio" in marks[0][1] and "fine" in marks[-1][1]:
         start, end = marks[0][0], marks[-1][0]
-        if start > end >= today:  # righe senza anno: un evento ancora in corso è iniziato l'anno prima
+        # righe senza anno: inizio dopo la fine = iniziato l'anno prima, se è ancora in corso o se è a più di 6 mesi dalla fine
+        if start > end and (end >= today or start - end > timedelta(days=182)):
             start = _date(start.year - 1, start.month, start.day) or start
         return span(start, end, marks[0][2][:1] + marks[-1][2][-1:])
     day = next((x for x in sorted(days) if x >= today), max(days))

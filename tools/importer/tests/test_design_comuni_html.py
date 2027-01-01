@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from adapters.design_comuni_html import (DesignComuniHtmlAdapter, next_weekday, parse_dates, parse_list,  # noqa: E402
+from adapters.design_comuni_html import (DesignComuniHtmlAdapter, next_weekday, parse_dates, parse_detail, parse_list,  # noqa: E402
                                          span)
 from mapping import ROME  # noqa: E402
 
@@ -84,6 +84,51 @@ def test_inizio_e_fine_senza_anno(first, last, today, start, end):
     ev = adapter.event_from_page(page, "https://x.it/eventi/mostra", datetime.fromisoformat(today).replace(tzinfo=ROME), 60)
     assert ev is not None
     assert [str(datetime.fromtimestamp(ev[k] / 1000, ROME).date()) for k in ("startTime", "endTime")] == [start, end]
+
+
+def _punti(first, last, extra=""):
+    points = "".join(
+        f'<div class="point-list"><span class="point-date">{d}</span><span class="point-month">{m}</span>'
+        f'<div class="point-list-content">{hour} - {label} evento</div></div>'
+        for (d, m), hour, label in ((first, "09:00", "Inizio"), (last, "18:00", "Fine")))
+    return f'<main><h1>Mostra</h1><div id="date-e-orari">{points}</div>{extra}</main>'
+
+
+def test_giorno_di_chiusura_non_e_un_giorno_di_svolgimento():
+    """Piacenza, "Le carte piacentine": la mostra restava solo lunedì 4 gennaio."""
+    chiusa = '<div id="cos-e"><p>Chiusa tutti i lunedì (tranne il 4 gennaio) e il 25 dicembre</p></div>'
+    ev = adapter.event_from_page(_punti(("12", "dic"), ("17", "gen"), chiusa), "https://x.it/eventi/mostra",
+                                 datetime(2027, 1, 1, tzinfo=ROME), 60)
+    assert [str(datetime.fromtimestamp(ev[k] / 1000, ROME).date()) for k in ("startTime", "endTime")] == ["2026-12-12", "2027-01-17"]
+
+
+@pytest.mark.parametrize("text", ["Chiusa tutti i lunedì", "Giorno di chiusura: ogni lunedì", "Aperta tranne tutti i lunedì",
+                                  "Chiusa tutti i lunedì e tutti i martedì", "Tutti i lunedì chiuso"])
+def test_chiusura_non_e_ricorrenza(text):
+    assert next_weekday(text, date(2026, 9, 1), date(2026, 12, 31), T) is None
+
+
+@pytest.mark.parametrize("text", ["tutti i lunedì", "Ogni sabato (chiuso ad agosto)", "Ogni sabato – chiuso a Natale",
+                                  "Tutti i sabati chiusura ore 19", "Chiusa a Natale e aperta tutti i sabati",
+                                  "Chiusa tutti i lunedì. Visite ogni sabato"])
+def test_ricorrenza_vera_resta(text):
+    assert next_weekday(text, date(2026, 9, 1), date(2026, 12, 31), T) is not None
+
+
+@pytest.mark.parametrize("first,last,today,end", [
+    (("15", "dic"), ("05", "gen"), date(2027, 1, 6), date(2027, 1, 5)),
+    (("10", "dic"), ("31", "dic"), date(2027, 1, 6), date(2026, 12, 31)),
+    (("01", "ott"), ("05", "gen"), date(2027, 1, 6), date(2027, 1, 5)),
+    (("01", "mar"), ("30", "giu"), date(2027, 7, 5), date(2027, 6, 30)),
+])
+def test_evento_senza_anno_finito_resta_nel_passato(first, last, today, end):
+    assert parse_detail(_punti(first, last), "https://x.it/eventi/mostra", today)["end"].date() == end
+
+
+def test_dal_al_senza_anno_a_cavallo_danno():
+    page = "<main><h1>Mostra</h1><small>Dal</small><h4>15 dicembre</h4><small>Al</small><h4>5 gennaio</h4></main>"
+    d = parse_detail(page, "https://x.it/eventi/mostra", date(2027, 1, 1))
+    assert (d["start"].date(), d["end"].date()) == (date(2026, 12, 15), date(2027, 1, 5))
 
 
 def test_evento_finito_o_oltre_orizzonte_scartato():
