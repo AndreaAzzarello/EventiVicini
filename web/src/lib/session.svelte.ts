@@ -203,8 +203,10 @@ class Favorites {
 		const { fs, db } = fb;
 		const snap = await fs.getDocs(fs.collection(db, 'users', uid, 'favorites'));
 		const remoteIds = snap.docs.map((d) => d.id);
+		const counters = await this.#readCounters(fb, uid, profile);
+		// Da qui a `this.ids` niente await: un clic durante il caricamento resta in locale e viene unito qui sotto.
 		this.#remote = { fb, uid };
-		this.#counters = await this.#readCounters(fb, uid, profile);
+		this.#counters = counters;
 		const { toUpload } = mergeFavorites(readJson<string[]>(KEYS.favorites, []), remoteIds);
 		const fits = toUpload.slice(0, Math.max(0, MAX_FAVORITES - remoteIds.length));
 		this.#setPending(fits);
