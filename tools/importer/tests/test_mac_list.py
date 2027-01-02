@@ -19,7 +19,7 @@ def test_la_lista_del_mac_porta_la_subnet_del_fornitore_bloccato():
     import sys
     sys.path.insert(0, str(ROOT / "tools/importer"))
     import scarica
-    assert "93.56.55.0/24" in scarica.read_nets()
+    assert scarica.read_nets() == ["93.56.55.0/24", "217.64.201.0/24"]  # l'ultima è la prima a saltare se il tempo finisce
     assert all(not n.startswith("net:") for n in scarica.read_list())
 
 

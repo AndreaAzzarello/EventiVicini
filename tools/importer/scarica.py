@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+import detailmemo
 import fetch as httpfetch
 from adapters import is_regional
 from fetch import CONNECT_FAILED
@@ -346,11 +347,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.report:
             _write_report(args.report, names, result, started, done)
 
+    if args.state:  # memoria dei dettagli finiti (#81): senza, ogni giro rilegge gli eventi passati
+        detailmemo.keep_in(httpfetch.CACHE_DIR, args.state / "memo" / detailmemo.NAME)  # sottocartella: vedi first_run in check_gone
     timeout = httpx.Timeout(30, connect=run.CONNECT_TIMEOUT)
     with httpx.Client(headers={"User-Agent": run.USER_AGENT}, timeout=timeout, follow_redirects=True) as client:
         result = download(names, args.out, client, now, args.horizon_days, args.source_budget or None, network.subnet, DEADLINE, report)
         report(result)
         if args.state:
+            detailmemo.save_all(now.astimezone(run.ROME).date())  # prima del controllo: se lo step scade lì, la memoria resta
             try:
                 check_gone(args.out, args.state, names, client, now)
                 save_state(args.out, args.state, names)
