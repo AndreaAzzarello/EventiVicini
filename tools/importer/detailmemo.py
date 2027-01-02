@@ -181,6 +181,12 @@ def shared(cache_dir: Path | None) -> DetailMemo | None:
         return _SHARED[path]
 
 
+def keep_in(cache_dir: Path, path: Path) -> None:
+    """La memoria di `cache_dir` si legge e si salva in `path`: il Mac la tiene nel suo stato, il checkout non conserva .httpcache."""
+    with _SHARED_LOCK:
+        _SHARED[Path(cache_dir) / NAME] = DetailMemo(path)
+
+
 def save_all(today: date) -> None:
     with _SHARED_LOCK:
         memos = list(_SHARED.values())

@@ -2,7 +2,7 @@
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
+import detailmemo  # noqa: E402
 import run  # noqa: E402
 import scarica  # noqa: E402
 from adapters import SOURCES  # noqa: E402
@@ -325,3 +326,72 @@ def test_scadenza_a_meta_fonte_niente_nuove_richieste_e_un_file_per_ogni_fonte(m
     assert "a metà" in res["lenta"]["error"] and "non tentata" in res["dopo"]["error"]
     docs = {n: json.loads((tmp_path / f"{n}.json").read_text(encoding="utf-8")) for n in res}
     assert [docs[n]["ok"] for n in res] == [True, False, False] and docs["lenta"]["events"] == []
+
+
+def test_con_state_la_memoria_dei_dettagli_passa_al_giro_dopo_anche_se_il_controllo_si_ferma(monkeypatch, tmp_path):
+    url, seen = "https://www.comune.example.it/eventi/e1", []
+
+    def events(client, now, horizon):
+        memo = detailmemo.shared(run.httpfetch.CACHE_DIR)
+        seen.append(memo.ended_ms(url))
+        memo.record(url, 123, now.date())
+        yield {"id": "e"}
+
+    def stop(*args, **kwargs):
+        raise KeyboardInterrupt  # come lo step che scade durante il controllo delle pagine sparite
+
+    lst, state = tmp_path / "l.txt", tmp_path / "s"
+    lst.write_text("a\n", encoding="utf-8")
+    monkeypatch.setattr(run, "SOURCES", {"a": SimpleNamespace(base=url, regional=False, events=events)})
+    monkeypatch.setattr(scarica, "check_gone", stop)
+    for n in (1, 2):
+        detailmemo.reset()  # processo nuovo e checkout pulito: resta solo lo stato
+        monkeypatch.setattr(run.httpfetch, "CACHE_DIR", tmp_path / f"checkout{n}")
+        with pytest.raises(KeyboardInterrupt):
+            scarica.main(["--list", str(lst), "--out", str(tmp_path / f"o{n}"), "--state", str(state)])
+    assert seen == [None, 123]
+    assert (state / "memo" / detailmemo.NAME).exists() and not list(state.glob("*.json"))
+    detailmemo.reset()
+    run.httpfetch.DEFAULT_GATE = None
+
+
+def test_il_mac_al_secondo_giro_non_rilegge_il_dettaglio_finito(monkeypatch, tmp_path):
+    from adapters import design_comuni_html as dc
+    from fetch import Fetcher
+
+    today = datetime.now(run.ROME).date()
+    old, new = today - timedelta(days=30), today + timedelta(days=10)
+    base = "https://x.it/eventi/"
+    ended = next(u for i in range(40) if not detailmemo.in_rotation(u := f"{base}finito{i}", today))
+    future = base + "futuro"
+    days = {ended: old, future: new}
+    asked: list[str] = []
+
+    def handler(req):
+        url = str(req.url)
+        asked.append(url)
+        if url == base:
+            return httpx.Response(200, text="".join(f'<article><a href="{u}">e</a></article>' for u in days))
+        if url in days:
+            return httpx.Response(200, text=url)
+        return httpx.Response(404)
+
+    monkeypatch.setattr(dc, "parse_detail", lambda page, url, day: {"url": url, "end": datetime(*days[url].timetuple()[:3], 12, tzinfo=run.ROME)})
+    monkeypatch.setattr(dc.DesignComuniHtmlAdapter, "_event", lambda self, d, now, horizon: {"id": d["url"]} if d["end"] >= now else None)
+    lst, state = tmp_path / "l.txt", tmp_path / "s"
+    lst.write_text("x\n", encoding="utf-8")
+    for n in (1, 2):
+        detailmemo.reset()
+        cache = tmp_path / f"checkout{n}"
+        monkeypatch.setattr(run.httpfetch, "CACHE_DIR", cache)
+        fetcher = Fetcher(httpx.Client(transport=httpx.MockTransport(handler)), cache_dir=cache, min_interval=0, backoff=0)
+        adapter = dc.DesignComuniHtmlAdapter("x", "https://x.it", "X", "MC", "Marche", None, base, fetcher=fetcher)
+        monkeypatch.setattr(run, "SOURCES", {"x": adapter})
+        monkeypatch.setattr(scarica, "check_gone", lambda *a, **k: None)
+        asked.clear()
+        assert scarica.main(["--list", str(lst), "--out", str(tmp_path / f"o{n}"), "--state", str(state)]) == 0
+        assert (ended in asked) is (n == 1) and future in asked
+        doc = json.loads((tmp_path / f"o{n}" / "x.json").read_text(encoding="utf-8"))
+        assert [e["id"] for e in doc["events"]] == [future]
+    detailmemo.reset()
+    run.httpfetch.DEFAULT_GATE = None
